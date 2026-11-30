@@ -2013,6 +2013,132 @@
                 if (id && window.openMasterDetail) window.openMasterDetail(id);
             });
 
+            // ПК з мишкою: смуга категорій і «Ви дивились» прокручуються колесом,
+            // перетягуванням, стрілками й клавіатурою. На телефоні (≤768px) і
+            // на сенсорних екранах нічого не змінюється: там працює свайп.
+            const desktopStripScrollMq = window.matchMedia('(min-width: 769px) and (hover: hover) and (pointer: fine)');
+            function stripScrollTo(el, left, smooth) {
+                const max = Math.max(0, el.scrollWidth - el.clientWidth);
+                const target = Math.max(0, Math.min(max, left));
+                try {
+                    el.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'instant' });
+                } catch (_) {
+                    el.scrollLeft = target;
+                }
+            }
+            function enableDesktopStripScroll(el, onChange) {
+                if (!el) return;
+                const DRAG_THRESHOLD = 5;
+                let drag = null;
+                let suppressClick = false;
+
+                el.addEventListener('wheel', (e) => {
+                    if (!desktopStripScrollMq.matches || e.ctrlKey) return;
+                    if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; // трекпад уже крутить вбік сам
+                    const max = el.scrollWidth - el.clientWidth;
+                    if (max <= 1) return;
+                    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1;
+                    const delta = e.deltaY * unit;
+                    const canScroll = delta > 0 ? el.scrollLeft < max - 1 : el.scrollLeft > 1;
+                    if (!canScroll) return; // на краю віддаємо прокрутку списку
+                    e.preventDefault();
+                    stripScrollTo(el, el.scrollLeft + delta, false);
+                }, { passive: false });
+
+                el.addEventListener('pointerdown', (e) => {
+                    if (!desktopStripScrollMq.matches || e.pointerType !== 'mouse' || e.button !== 0) return;
+                    if (el.scrollWidth - el.clientWidth <= 1) return;
+                    drag = { id: e.pointerId, x: e.clientX, left: el.scrollLeft, moved: false };
+                });
+                el.addEventListener('pointermove', (e) => {
+                    if (!drag || e.pointerId !== drag.id) return;
+                    const dx = e.clientX - drag.x;
+                    if (!drag.moved) {
+                        if (Math.abs(dx) <= DRAG_THRESHOLD) return;
+                        drag.moved = true;
+                        el.classList.add('is-drag-scrolling');
+                        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+                    }
+                    e.preventDefault();
+                    stripScrollTo(el, drag.left - dx, false);
+                });
+                const endDrag = (e) => {
+                    if (!drag || (e && e.pointerId !== drag.id)) return;
+                    if (drag.moved) {
+                        suppressClick = true;
+                        setTimeout(() => { suppressClick = false; }, 0);
+                        el.classList.remove('is-drag-scrolling');
+                        try { el.releasePointerCapture(drag.id); } catch (_) {}
+                    }
+                    drag = null;
+                };
+                el.addEventListener('pointerup', endDrag);
+                el.addEventListener('pointercancel', endDrag);
+                el.addEventListener('lostpointercapture', endDrag);
+                // Після перетягування клік не має відкривати чіп чи картку.
+                el.addEventListener('click', (e) => {
+                    if (!suppressClick) return;
+                    suppressClick = false;
+                    e.preventDefault();
+                    e.stopPropagation();
+                }, true);
+                // Чіпи це посилання: без цього браузер почне тягнути саме посилання.
+                el.addEventListener('dragstart', (e) => {
+                    if (desktopStripScrollMq.matches) e.preventDefault();
+                });
+
+                el.addEventListener('keydown', (e) => {
+                    if (!desktopStripScrollMq.matches || e.altKey || e.ctrlKey || e.metaKey) return;
+                    const step = Math.max(120, Math.round(el.clientWidth * 0.5));
+                    let left = null;
+                    if (e.key === 'ArrowRight') left = el.scrollLeft + step;
+                    else if (e.key === 'ArrowLeft') left = el.scrollLeft - step;
+                    else if (e.key === 'Home' && e.target === el) left = 0;
+                    else if (e.key === 'End' && e.target === el) left = el.scrollWidth;
+                    if (left === null) return;
+                    e.preventDefault();
+                    stripScrollTo(el, left, true);
+                });
+
+                if (onChange) {
+                    let raf = 0;
+                    const schedule = () => {
+                        if (raf) return;
+                        raf = requestAnimationFrame(() => { raf = 0; onChange(); });
+                    };
+                    el.addEventListener('scroll', schedule, { passive: true });
+                    window.addEventListener('resize', schedule);
+                    if (typeof ResizeObserver === 'function') new ResizeObserver(schedule).observe(el);
+                    if (typeof MutationObserver === 'function') new MutationObserver(schedule).observe(el, { childList: true });
+                    if (desktopStripScrollMq.addEventListener) desktopStripScrollMq.addEventListener('change', schedule);
+                    schedule();
+                }
+            }
+
+            const categoryStripPrev = document.getElementById('categoryStripPrev');
+            const categoryStripNext = document.getElementById('categoryStripNext');
+            function updateCategoryStripArrows() {
+                if (!categoryStripPrev || !categoryStripNext) return;
+                const strip = document.getElementById('categoryStrip');
+                if (!strip || !desktopStripScrollMq.matches) {
+                    categoryStripPrev.hidden = true;
+                    categoryStripNext.hidden = true;
+                    return;
+                }
+                const max = strip.scrollWidth - strip.clientWidth;
+                categoryStripPrev.hidden = !(max > 1 && strip.scrollLeft > 1);
+                categoryStripNext.hidden = !(max > 1 && strip.scrollLeft < max - 1);
+            }
+            [[categoryStripPrev, -1], [categoryStripNext, 1]].forEach(([btn, dir]) => {
+                btn?.addEventListener('click', () => {
+                    const strip = document.getElementById('categoryStrip');
+                    if (!strip) return;
+                    stripScrollTo(strip, strip.scrollLeft + dir * Math.round(strip.clientWidth * 0.8), true);
+                });
+            });
+            enableDesktopStripScroll(document.getElementById('categoryStrip'), updateCategoryStripArrows);
+            enableDesktopStripScroll(document.getElementById('recentViewedList'));
+
             const QUICK_CHIP_DEFS = [
                 { label: 'Сантехнік', cat: 'home', sub: 'plumber' },
                 { label: 'Електрик', cat: 'home', sub: 'electrician' },

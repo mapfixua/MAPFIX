@@ -2651,6 +2651,76 @@
             cursor: pointer;
         }
 
+        /* Прокрутка смуги категорій і «Ви дивились» на ПК (мишка):
+           тонкий скролбар, стрілки, перетягування, колесо. Телефон не чіпаємо. */
+        .category-strip-arrow { display: none; }
+        @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
+            .category-strip-wrap { position: relative; }
+            .category-strip,
+            .recent-viewed-list {
+                scrollbar-width: thin;
+                scrollbar-color: #c5ced9 transparent;
+                cursor: grab;
+            }
+            .category-strip { padding-bottom: 6px; }
+            .recent-viewed-list { padding-bottom: 4px; }
+            .category-strip::-webkit-scrollbar,
+            .recent-viewed-list::-webkit-scrollbar {
+                display: block;
+                height: 6px;
+            }
+            .category-strip::-webkit-scrollbar-thumb,
+            .recent-viewed-list::-webkit-scrollbar-thumb {
+                background: #c5ced9;
+                border-radius: 999px;
+            }
+            .category-strip::-webkit-scrollbar-track,
+            .recent-viewed-list::-webkit-scrollbar-track { background: transparent; }
+            .category-strip:hover,
+            .recent-viewed-list:hover { scrollbar-color: #94a3b8 transparent; }
+            .category-strip:hover::-webkit-scrollbar-thumb,
+            .recent-viewed-list:hover::-webkit-scrollbar-thumb { background: #94a3b8; }
+            .category-strip:focus-visible,
+            .recent-viewed-list:focus-visible {
+                outline: 2px solid var(--primary);
+                outline-offset: -2px;
+                border-radius: 10px;
+            }
+            .category-strip.is-drag-scrolling,
+            .recent-viewed-list.is-drag-scrolling {
+                cursor: grabbing;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            .category-strip.is-drag-scrolling .category-chip,
+            .recent-viewed-list.is-drag-scrolling .recent-viewed-item { cursor: grabbing; }
+            .category-strip-arrow {
+                position: absolute;
+                top: 16px;
+                z-index: 2;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 32px;
+                height: 32px;
+                padding: 0;
+                border-radius: 999px;
+                border: 1px solid #d7dde7;
+                background: #fff;
+                color: var(--ink);
+                box-shadow: 0 0 0 6px rgba(248, 250, 252, 0.92), 0 2px 10px 6px rgba(248, 250, 252, 0.85), 0 2px 8px rgba(11, 13, 16, 0.16);
+                cursor: pointer;
+            }
+            .category-strip-arrow--prev { left: 6px; }
+            .category-strip-arrow--next { right: 6px; }
+            .category-strip-arrow:hover { background: #f1f5f9; }
+            .category-strip-arrow:focus-visible {
+                outline: 2px solid var(--primary);
+                outline-offset: 2px;
+            }
+            .category-strip-arrow[hidden] { display: none; }
+        }
+
         /* Шпилька і нитка від маркера до картки / шторки */
         .pin-link-svg {
             position: absolute;
