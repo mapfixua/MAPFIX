@@ -39,7 +39,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"></noscript>
     
-    <link rel="stylesheet" href="/css/mapfix-map.css?v=14">
+    <link rel="stylesheet" href="/css/mapfix-map.css?v=15">
 </head>
 <body>
     <!--MAPFIX_CRAWL-->
@@ -145,15 +145,17 @@
     <aside id="sidebar" class="bottom-sheet">
         <div class="sheet-drag-handle" id="sheetHandle" role="button" tabindex="0" aria-label="Потягніть вгору, щоб розширити список"></div>
 
-        <nav class="category-strip-wrap">
-            <div id="categoryStrip" class="category-strip" aria-label="Категорії послуг"></div>
+        <nav class="category-strip-wrap" aria-label="Категорії">
+            <button type="button" class="category-strip-arrow category-strip-arrow--prev" id="categoryStripPrev" aria-controls="categoryStrip" aria-label="Прокрутити категорії вліво" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div id="categoryStrip" class="category-strip" tabindex="0" aria-label="Категорії послуг"></div>
+            <button type="button" class="category-strip-arrow category-strip-arrow--next" id="categoryStripNext" aria-controls="categoryStrip" aria-label="Прокрутити категорії вправо" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </nav>
 
         <div class="sheet-body-host">
             <div id="sidebar-list-view" class="sidebar-view sheet-panel">
                 <div id="recentViewed" class="recent-viewed" hidden>
                     <span class="recent-viewed-label">Ви дивились</span>
-                    <div class="recent-viewed-list" id="recentViewedList"></div>
+                    <div class="recent-viewed-list" id="recentViewedList" tabindex="0" aria-label="Ви дивились"></div>
                 </div>
                 <div class="sidebar-header">
                     <div class="sheet-head-row">
@@ -236,6 +238,6 @@
     <script src="/mapfix-sync.js" defer></script>
     <script src="/mf-analytics.js?v=2" defer></script>
     <script src="/js/search-area.js?v=1"></script>
-    <script src="/js/mapfix-app.js?v=21"></script>
+    <script src="/js/mapfix-app.js?v=22"></script>
 <script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};</script><script defer src="/_vercel/insights/script.js"></script>
 </body></html>
