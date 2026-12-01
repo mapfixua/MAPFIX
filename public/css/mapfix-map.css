@@ -2832,3 +2832,53 @@
             }
         }
     
+
+        /* Десктоп: плаваючу картку можна тягнути за шапку, назва відкриває повну картку зліва */
+        @media (min-width: 769px) {
+            #app-shell.poster-anchored #sidebar-detail-view.show #detailHeaderContent {
+                cursor: grab;
+            }
+            #app-shell.poster-anchored #sidebar-detail-view.show #detailHeaderContent :is(a, button, input, textarea, select, label) {
+                cursor: pointer;
+            }
+            #app-shell.poster-anchored #sidebar-detail-view.show.is-dragging,
+            #app-shell.poster-anchored #sidebar-detail-view.show.is-dragging #detailHeaderContent {
+                cursor: grabbing;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            #sidebar-detail-view .profile-name.is-dockable {
+                cursor: pointer;
+                text-decoration: underline;
+                text-decoration-color: rgba(11, 13, 16, 0.28);
+                text-underline-offset: 3px;
+            }
+            #sidebar-detail-view .profile-name.is-dockable:hover {
+                text-decoration-color: currentColor;
+            }
+            #sidebar-detail-view .profile-name.is-dockable:focus-visible {
+                outline: 2px solid var(--primary);
+                outline-offset: 2px;
+                border-radius: 4px;
+            }
+            #app-shell.detail-docked #sidebar-detail-view.show {
+                display: flex;
+                flex-direction: column;
+                height: 100%;
+                max-height: 100%;
+                min-height: 0;
+                animation: detailDockIn 220ms ease;
+            }
+            #app-shell.detail-docked #sidebar-detail-view.show .detail-scroll-body {
+                flex: 1 1 auto;
+                min-height: 0;
+                overflow-y: auto;
+            }
+        }
+        @keyframes detailDockIn {
+            from { opacity: 0; transform: translateX(-16px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #app-shell.detail-docked #sidebar-detail-view.show { animation: none; }
+        }
