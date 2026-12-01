@@ -2654,6 +2654,19 @@
             let posterAutoPanGen = 0;
             let suppressMapClose = false;
             let pinLinkBound = false;
+            // Десктоп: картку можна перетягнути (posterManualPos) або «пришпилити» зліва в сайдбар (posterDocked).
+            let posterManualPos = null;
+            let posterDocked = false;
+
+            function posterFloats() {
+                return !isMobileLayout() && !posterDocked;
+            }
+
+            function resetPosterPlacement() {
+                posterManualPos = null;
+                posterDocked = false;
+                appShell.classList.remove('detail-docked');
+            }
 
             function reducedMotion() {
                 return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2819,12 +2832,24 @@
                 const sideGap = 72;
                 const drop = 78;
                 const placeLeft = pinVx > (minLeft + maxRight) / 2;
-                let left = placeLeft ? pinVx - sideGap - cardW : pinVx + sideGap;
-                let top = pinVy + drop;
+                const manual = posterManualPos;
+                let left = manual ? manual.left : (placeLeft ? pinVx - sideGap - cardW : pinVx + sideGap);
+                let top = manual ? manual.top : pinVy + drop;
                 left = Math.max(minLeft, Math.min(left, maxRight - cardW));
                 const minVisible = 200;
-                if (top + minVisible > maxBottom) top = Math.max(minTop, maxBottom - Math.min(h, maxH));
+                if (manual) {
+                    // Перетягнута картка: лишається в межах карти, низ не ховається за край вікна.
+                    top = Math.min(top, maxBottom - Math.min(h, minVisible));
+                } else if (top + minVisible > maxBottom) {
+                    top = Math.max(minTop, maxBottom - Math.min(h, maxH));
+                }
                 if (top < minTop) top = minTop;
+                if (manual) {
+                    manual.left = left;
+                    manual.top = top;
+                }
+                // Картка завжди влазить у вікно: решта контенту прокручується всередині.
+                detail.style.maxHeight = Math.round(Math.max(160, Math.min(maxH, maxBottom - top))) + 'px';
                 detail.style.left = Math.round(left) + 'px';
                 detail.style.top = Math.round(top) + 'px';
                 detail.classList.toggle('poster-above', top + 8 < pinVy);
@@ -2835,7 +2860,7 @@
                     pinVx <= cardRect.right + 4 &&
                     pinVy >= cardRect.top - 4 &&
                     pinVy <= cardRect.bottom + 4;
-                if (coversPin) {
+                if (coversPin && !manual) {
                     left = placeLeft
                         ? Math.max(minLeft, pinVx - sideGap - cardW)
                         : Math.min(maxRight - cardW, pinVx + sideGap);
@@ -2888,6 +2913,15 @@
                     setThreads(hangThread(x, y, leftX, endY), hangThread(x, y, rightX, endY));
                     return;
                 }
+                if (posterDocked) {
+                    // Повна картка зліва: нитки тягнуться від мітки до лівого краю карти (до панелі) на рівні мітки.
+                    appShell.classList.remove('poster-anchored');
+                    const sideRect = document.getElementById('sidebar')?.getBoundingClientRect();
+                    const edgeX = sideRect ? sideRect.right - hostRect.left : 0;
+                    const midY = Math.max(110, Math.min(hostRect.height - 60, y));
+                    setThreads(hangThread(x, y, edgeX, midY - 22), hangThread(x, y, edgeX, midY + 22));
+                    return;
+                }
                 appShell.classList.add('poster-anchored');
                 const corners = positionDesktopPoster(x, y);
                 if (!corners) return;
@@ -2913,7 +2947,7 @@
                 });
                 window.addEventListener('resize', () => {
                     if (!State.selectedLocation) return;
-                    appShell.classList.toggle('poster-anchored', !isMobileLayout());
+                    appShell.classList.toggle('poster-anchored', posterFloats());
                     refresh();
                 });
                 if (typeof ResizeObserver === 'undefined') return;
@@ -2974,8 +3008,8 @@
                 const layoutGen = posterLayoutGen;
                 const panGen = posterAutoPanGen;
                 const detail = document.getElementById('sidebar-detail-view');
-                appShell.classList.toggle('poster-anchored', !isMobileLayout());
-                if (opts.animateCard && detail && !isMobileLayout()) {
+                appShell.classList.toggle('poster-anchored', posterFloats());
+                if (opts.animateCard && detail && posterFloats()) {
                     const pt = markerScreenPoint(loc);
                     const mapRect = map.getContainer().getBoundingClientRect();
                     const above = Boolean(pt && mapRect.top + pt.y > mapRect.top + mapRect.height * 0.62);
@@ -3095,6 +3129,114 @@
                 });
             }
 
+            // Десктоп: назва в плаваючій картці відкриває повну картку в лівій панелі.
+            function decorateDockName() {
+                const nameEl = document.querySelector('#detailHeaderContent [data-dock-name]');
+                if (!nameEl) return;
+                const canDock = !isMobileLayout() && !posterDocked;
+                nameEl.classList.toggle('is-dockable', canDock);
+                if (canDock) {
+                    nameEl.setAttribute('role', 'button');
+                    nameEl.setAttribute('tabindex', '0');
+                    nameEl.setAttribute('aria-label', 'Відкрити всю інформацію зліва: ' + (nameEl.textContent || '').trim());
+                    nameEl.setAttribute('title', 'Відкрити всю інформацію зліва');
+                } else {
+                    nameEl.removeAttribute('role');
+                    nameEl.removeAttribute('tabindex');
+                    nameEl.removeAttribute('aria-label');
+                    nameEl.setAttribute('title', (nameEl.textContent || '').trim());
+                }
+            }
+
+            window.dockSelectedDetail = function () {
+                if (isMobileLayout() || posterDocked || !State.selectedLocation) return;
+                if (State.detailMode !== 'dive') return;
+                posterDocked = true;
+                posterLayoutGen++;
+                clearPosterChrome();
+                appShell.classList.add('detail-docked');
+                decorateDockName();
+                const body = document.getElementById('detailBodyContent');
+                if (body) body.scrollTop = 0;
+                positionPinLink();
+                document.querySelector('#detailHeaderContent .back-btn')?.focus({ preventScroll: true });
+            };
+
+            (function bindDesktopPosterDrag() {
+                const detail = document.getElementById('sidebar-detail-view');
+                if (!detail) return;
+                const NO_DRAG = 'a, button, input, textarea, select, label, [contenteditable], .map-preview-claimbox, #previewClaimSlot';
+                const THRESHOLD = 4;
+                let drag = null;
+                let suppressClick = false;
+                const canDrag = () => posterFloats()
+                    && appShell.classList.contains('poster-anchored')
+                    && State.selectedLocation
+                    && State.detailMode === 'dive'
+                    && !detail.classList.contains('is-folding');
+                detail.addEventListener('pointerdown', (e) => {
+                    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+                    if (e.button !== 0 || !canDrag()) return;
+                    if (!e.target.closest('#detailHeaderContent')) return;
+                    if (e.target.closest(NO_DRAG)) return;
+                    const rect = detail.getBoundingClientRect();
+                    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: rect.left, top: rect.top, moved: false };
+                });
+                // Фото-аватар у шапці не має перехоплювати жест як нативне перетягування картинки.
+                detail.addEventListener('dragstart', (e) => {
+                    if (posterFloats() && e.target.closest && e.target.closest('#detailHeaderContent')) e.preventDefault();
+                });
+                detail.addEventListener('pointermove', (e) => {
+                    if (!drag || e.pointerId !== drag.id) return;
+                    const dx = e.clientX - drag.x;
+                    const dy = e.clientY - drag.y;
+                    if (!drag.moved) {
+                        if (Math.abs(dx) < THRESHOLD && Math.abs(dy) < THRESHOLD) return;
+                        drag.moved = true;
+                        detail.classList.remove('poster-fresh');
+                        detail.classList.add('is-dragging');
+                        try { detail.setPointerCapture(e.pointerId); } catch (_) {}
+                    }
+                    e.preventDefault();
+                    posterManualPos = { left: drag.left + dx, top: drag.top + dy };
+                    posterAutoPanGen++;
+                    positionPinLink();
+                });
+                const end = (e) => {
+                    if (!drag || (e && e.pointerId !== drag.id)) return;
+                    if (drag.moved) {
+                        suppressClick = true;
+                        setTimeout(() => { suppressClick = false; }, 0);
+                    }
+                    detail.classList.remove('is-dragging');
+                    try { detail.releasePointerCapture(drag.id); } catch (_) {}
+                    drag = null;
+                };
+                detail.addEventListener('pointerup', end);
+                detail.addEventListener('pointercancel', end);
+                detail.addEventListener('lostpointercapture', end);
+                detail.addEventListener('click', (e) => {
+                    if (suppressClick) {
+                        suppressClick = false;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        return;
+                    }
+                    const nameEl = e.target.closest('[data-dock-name].is-dockable');
+                    if (nameEl) {
+                        e.stopPropagation();
+                        window.dockSelectedDetail();
+                    }
+                }, true);
+                detail.addEventListener('keydown', (e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    const nameEl = e.target.closest && e.target.closest('[data-dock-name].is-dockable');
+                    if (!nameEl) return;
+                    e.preventDefault();
+                    window.dockSelectedDetail();
+                });
+            })();
+
             // Тап по маркеру / картці одразу відкриває профіль локації
             window.openMasterDetail = function(locId, opts = {}) {
                 const loc = window.mockLocations.find(l => l.id === locId);
@@ -3109,6 +3251,7 @@
                 if (!opts.detailRefresh) posterLayoutGen++;
 
                 const sameSelected = State.selectedLocation?.id === locId;
+                if (!opts.detailRefresh && !sameSelected) resetPosterPlacement();
                 const mode = opts.mode || 'dive';
                 if (!opts.forceMode && sameSelected && State.detailMode === 'dive' && opts.fromMarker) {
                     window.MapfixAnalytics?.rememberRecent?.({ id: loc.id, title: loc.title });
@@ -3283,7 +3426,7 @@
                         </div>
                         <div class="profile-copy">
                             <div class="profile-name-row">
-                                <h2 class="profile-name" title="${escapeHtml(cardHeading)}">${escapeHtml(cardHeading)}</h2>
+                                <h2 class="profile-name" data-dock-name="1" title="${escapeHtml(cardHeading)}">${escapeHtml(cardHeading)}</h2>
                                 ${ownerPillHtml}
                             </div>
                             ${cardSubtitle ? `<p class="profile-subtitle">${escapeHtml(cardSubtitle)}</p>` : ''}
@@ -3298,6 +3441,7 @@
                 `;
 
                 renderDetailBody(loc, { claimBannerHtml, mode });
+                decorateDockName();
 
                 const detailView = document.getElementById('sidebar-detail-view');
                 detailView.classList.add('show', 'mode-dive');
@@ -3788,6 +3932,7 @@
                 const pinGen = ++posterLayoutGen;
                 detailView.classList.remove('show', 'mode-preview', 'mode-dive');
                 clearPosterChrome();
+                resetPosterPlacement();
                 document.getElementById('pinLinkSvg')?.classList.remove('is-on');
                 document.getElementById('pinPoster')?.classList.remove('is-in');
                 setTimeout(() => {
