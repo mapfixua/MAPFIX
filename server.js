@@ -36,6 +36,7 @@ const {
   jsonLdGraph,
   isImportTemplateText,
   publicCardText,
+  publicCardTextWithCredit,
   crawlerHtml,
   landingBootScript,
   isPublicTestLocation,
@@ -1580,7 +1581,7 @@ function toPublicLocationDetail(loc, catalog) {
     workingHours: loc.workingHours || '',
     schedule,
     photos: Array.isArray(loc.photos) ? loc.photos : [],
-    text: publicCardText(loc, catalog || {}),
+    text: publicCardTextWithCredit(loc, catalog || {}),
   };
   const meta = loc.importMeta && typeof loc.importMeta === 'object' ? loc.importMeta : null;
   const telegramUsername = String(loc.telegramUsername || loc.telegram || meta?.telegramUsername || '')
@@ -1611,7 +1612,7 @@ app.get('/api/data', async (req, res) => {
       const out = toPublicMapLocation(loc);
       // Render-time only. The sentence is built from the full card, including
       // hours, before those fields are dropped from the map payload.
-      if (isImportTemplateText(loc.text)) out.text = publicCardText(loc, data.masterCatalog);
+      if (isImportTemplateText(loc.text)) out.text = publicCardTextWithCredit(loc, data.masterCatalog);
       return out;
     });
     // Public endpoint: never expose account/profile phones. The map only needs

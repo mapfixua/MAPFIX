@@ -100,7 +100,10 @@
             await leafletReady;
             // Paint map tiles after Leaflet is loaded — CSS/JS no longer block first paint.
             const map = L.map('map', { zoomControl: false }).setView([50.49, 30.33], 14);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+            // ODbL: OSM tiles and imported OSM points need the visible credit.
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+            }).addTo(map);
 
             function clusterIcon(cluster) {
                 const count = cluster.getChildCount();
@@ -497,6 +500,17 @@
             const googleImportPreview = document.getElementById('googleImportPreview');
             const googleImportMessage = document.getElementById('googleImportMessage');
             let googleImportData = null;
+
+            // Imported OSM cards carry «© OpenStreetMap contributors: https://www.openstreetmap.org/node/123»
+            // in their text. Show the credit with a link to the source object (ODbL attribution).
+            function aboutTextHtml(value) {
+                const text = String(value || '');
+                const m = text.match(/https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/(\d+)/);
+                if (!m) return escapeHtml(text);
+                const url = `https://www.openstreetmap.org/${m[1]}/${m[2]}`;
+                const rest = escapeHtml(text.replace(m[0], '').replace(/[:\s]+$/, '').trim());
+                return `${rest} <a href="${url}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>`;
+            }
 
             function escapeHtml(value) {
                 return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -3772,7 +3786,7 @@
                         <span class="detail-about-i" aria-hidden="true">i</span>
                         <div class="detail-about-copy">
                             ${fullTitleHtml}
-                            ${aboutText ? `<div class="info-item" style="font-weight:500">${escapeHtml(aboutText)}</div>` : ''}
+                            ${aboutText ? `<div class="info-item" style="font-weight:500">${aboutTextHtml(aboutText)}</div>` : ''}
                             ${providerName ? `<div class="info-item">👤 ${escapeHtml(providerName)}</div>` : ''}
                             <div class="info-item">🏢 ${escapeHtml(loc.address || 'Адресу не вказано')}</div>
                             <div class="info-item">📞 ${escapeHtml(loc.phone || 'Телефон не вказано')}</div>
