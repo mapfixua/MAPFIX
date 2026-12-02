@@ -140,9 +140,9 @@
                 borshchahivka: { key: 'borshchahivka', name: 'Борщагівка', on: 'Борщагівці', lat: 50.4378, lng: 30.338, zoom: 13, radiusKm: 3.5 },
                 borschagivka: { key: 'borshchahivka', name: 'Борщагівка', on: 'Борщагівці', lat: 50.4378, lng: 30.338, zoom: 13, radiusKm: 3.5 },
                 akademmistechko: { key: 'akademmistechko', name: 'Академмістечко', on: 'Академмістечку', lat: 50.4655, lng: 30.355, zoom: 14, radiusKm: 1.5 },
-                kotsiubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
-                kotsyubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
-                kotsiubinske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
+                kotsiubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
+                kotsyubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
+                kotsiubinske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
             };
             // Keep in sync with AREA_RADIUS_KM / AREA_ADDRESS_RE in seo.js.
             // борщагівк/борщагівц is the locality (Борщагівка, на Борщагівці), not вул. Борщагівська.
@@ -218,7 +218,7 @@
             function cityScopeTitle() {
                 const a = MAPFIX_AREAS[State.area];
                 if (!a) return ' у Києві';
-                return ' на ' + (a.on || a.name);
+                return ' ' + (a.at || 'на ' + (a.on || a.name));
             }
 
             function applyMapArea(area) {
@@ -1278,6 +1278,42 @@
             const navTitle = document.getElementById('navTitle');
             const sortPanelWrap = document.getElementById('sortPanelWrap');
             const sidebarListView = document.getElementById('sidebar-list-view');
+
+            // Visible SEO text from the server (#seoAbout). It belongs to one landing URL: keep it at the end of
+            // whichever list is on screen, and hide it as soon as the address is another page or a card is open.
+            (function initSeoAbout() {
+                const about = document.getElementById('seoAbout');
+                if (!about) return;
+                const hosts = [sidebarContent, catalogNav].filter(Boolean);
+                const samePath = (a, b) => {
+                    const clean = (v) => {
+                        let out = String(v || '');
+                        try { out = decodeURIComponent(out); } catch (_) { /* keep raw */ }
+                        return out.replace(/\/+$/, '') || '/';
+                    };
+                    return clean(a) === clean(b);
+                };
+                let queued = false;
+                function sync() {
+                    queued = false;
+                    const onLanding = samePath(window.location.pathname, about.dataset.path);
+                    about.hidden = !onLanding;
+                    if (!onLanding) return;
+                    const host = hosts.find((h) => window.getComputedStyle(h).display !== 'none');
+                    if (host && (about.parentNode !== host || host.lastElementChild !== about)) host.appendChild(about);
+                }
+                function queueSync() {
+                    if (queued) return;
+                    queued = true;
+                    Promise.resolve().then(sync);
+                }
+                const observer = new MutationObserver(queueSync);
+                hosts.forEach((h) => observer.observe(h, { childList: true, attributes: true, attributeFilter: ['style'] }));
+                const titleEl = document.head.querySelector('title');
+                if (titleEl) observer.observe(titleEl, { childList: true, characterData: true, subtree: true });
+                window.addEventListener('popstate', queueSync);
+                queueSync();
+            })();
 
             const CATEGORY_ICONS = {
                 beauty: 'fa-scissors',
@@ -4327,6 +4363,41 @@
                     h1: 'Брови: корекція, ламінування{p}',
                     title: 'Брови{p}: корекція, ламінування | Mapfix',
                     description: 'Корекція, ламінування і фарбування брів{p}. Нарощування вій — на карті Mapfix, телефонуйте майстру напряму, без комісії.',
+                },
+                'repair/shoes': {
+                    h1: 'Ремонт взуття{p}',
+                    title: 'Ремонт взуття{p} — набійки, підошва, блискавка | Mapfix',
+                    description: 'Ремонт взуття{p}: набійки, підошва, блискавка. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'repair/keys': {
+                    h1: 'Виготовлення ключів{p}',
+                    title: 'Виготовлення ключів{p} — дублікати, домофонні й чип-ключі | Mapfix',
+                    description: 'Виготовлення ключів{p}: дублікати, домофонні й чип-ключі. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'beauty/cosmetology': {
+                    h1: 'Косметолог{p}',
+                    title: 'Косметолог{p} — чистка обличчя, пілінг, догляд | Mapfix',
+                    description: 'Косметолог{p}: чистка обличчя, пілінг, догляд. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'beauty/makeup': {
+                    h1: 'Макіяж{p}',
+                    title: 'Макіяж{p} — денний, вечірній, весільний | Mapfix',
+                    description: 'Макіяж{p}: денний, вечірній, весільний. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'sport/fitness': {
+                    h1: 'Фітнес і йога{p}',
+                    title: 'Фітнес і йога{p} — тренування, абонемент, йога | Mapfix',
+                    description: 'Фітнес і йога{p}: тренування, абонемент, йога. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'home/renovation': {
+                    h1: 'Ремонт квартир{p}',
+                    title: 'Ремонт квартир{p} — шпалери, плитка, фарбування, гіпсокартон | Mapfix',
+                    description: 'Ремонт квартир{p}: шпалери, плитка, фарбування, гіпсокартон. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'home/gas_appliances': {
+                    h1: 'Ремонт газових котлів і колонок{p}',
+                    title: 'Ремонт газових котлів і колонок{p} — газовий котел, колонка, плита | Mapfix',
+                    description: 'Ремонт газових котлів і колонок{p}: газовий котел, колонка, плита. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
                 },
                 'beauty/depilation': {
                     h1: 'Депіляція та епіляція{p}',

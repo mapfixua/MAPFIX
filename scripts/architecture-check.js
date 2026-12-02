@@ -224,7 +224,7 @@ function checkSeoLanding() {
     serverAlias: serverJs.includes('resolveSeoRequest') && serverJs.includes('/kyiv/:seg1/:seg2/:seg3'),
     serverLegacy: serverJs.includes('legacyHostRedirectUrl'),
     jsonldSlot: indexHtml.includes('<!--MAPFIX_JSONLD-->') && indexHtml.includes('twitter:image'),
-    lightSitemap: serverJs.includes('sitemapXml({ categories, locations })'),
+    lightSitemap: serverJs.includes('sitemapXml({ categories, subcats, locations })'),
     branded404:
       serverJs.includes('sendHtmlNotFound') &&
       serverJs.includes('renderNotFoundPage') &&
