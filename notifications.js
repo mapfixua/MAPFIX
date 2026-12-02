@@ -29,7 +29,7 @@ async function sendTelegramToUserId(userId, text) {
   return sendTelegramToChatId(telegramId, text);
 }
 
-async function sendAppEmail({ to, subject, html }) {
+async function sendAppEmail({ to, subject, html, text }) {
   const resendKey = process.env.RESEND_API_KEY;
   const from =
     process.env.RESET_EMAIL_FROM || process.env.EMAIL_FROM || 'Mapfix <onboarding@resend.dev>';
@@ -41,11 +41,16 @@ async function sendAppEmail({ to, subject, html }) {
         Authorization: `Bearer ${resendKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from, to: [to], subject, html }),
+      body: JSON.stringify(text ? { from, to: [to], subject, html, text } : { from, to: [to], subject, html }),
     });
     if (!res.ok) {
-      console.warn('[notify] email:', await res.text());
-      return { ok: false, error: 'send_failed' };
+      const body = await res.text();
+      console.warn('[notify] email:', body);
+      let detail = '';
+      try {
+        detail = String(JSON.parse(body).message || '').slice(0, 200);
+      } catch (_) {}
+      return { ok: false, error: 'send_failed', detail };
     }
     return { ok: true, provider: 'resend' };
   } catch (err) {

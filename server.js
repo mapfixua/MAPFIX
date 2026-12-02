@@ -4426,13 +4426,13 @@ app.get('/api/admin/support/tickets', requireAuth, requireAdmin, async (req, res
 app.patch('/api/admin/support/tickets/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const user = getSessionUser(req);
-    const ticket = await supportTickets.updateTicketAdmin(req.params.id, {
+    const { ticket, delivery } = await supportTickets.updateTicketAdmin(req.params.id, {
       status: req.body?.status,
       adminReply: req.body?.adminReply,
       photoDataUrls: req.body?.photos || req.body?.photoDataUrls,
       adminUserId: user.id,
     });
-    res.json({ ok: true, ticket });
+    res.json({ ok: true, ticket, delivery });
   } catch (err) {
     console.error('[support admin update]', err);
     const status = /не знайдено/i.test(err.message || '') ? 404 : 400;
