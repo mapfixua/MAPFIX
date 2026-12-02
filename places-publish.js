@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { pricesFromCatalogServices } = require('./places-import.js');
 const { mapPlacesReviews } = require('./places-reviews.js');
 const { classifyDedup } = require('./places-dedup.js');
+const { screenLocation, buildScreeningIndex } = require('./location-screening.js');
 
 function locationIdForPlace(placeId) {
   const hash = crypto.createHash('sha1').update(`places_v2:${placeId}`).digest('hex').slice(0, 8);
@@ -67,6 +68,7 @@ function selectPublishable(rows, locations, masterCatalog) {
   const created = [];
   const skipped = [];
   const seenIds = new Set((locations || []).map((loc) => loc.id));
+  const screeningIndex = buildScreeningIndex(locations || []);
   const seenPlaces = new Set(
     (locations || []).map((loc) => String(loc.googlePlaceId || '').trim()).filter(Boolean)
   );
@@ -105,6 +107,16 @@ function selectPublishable(rows, locations, masterCatalog) {
     }
     if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng) || !loc.googlePlaceId) {
       skipped.push({ id: row.id, placeId: row.place_id, reason: 'incomplete' });
+      continue;
+    }
+    // Last gate before the map: screening `block` is never published, even if approved.
+    const screened = screenLocation(loc, { index: screeningIndex });
+    if (screened.verdict === 'block') {
+      skipped.push({
+        id: row.id,
+        placeId: row.place_id,
+        reason: `screening_block: ${screened.codes.join(',')}`,
+      });
       continue;
     }
     seenIds.add(loc.id);

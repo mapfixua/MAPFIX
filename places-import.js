@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { mapPlacesReviews } = require('./places-reviews.js');
+const { screenLocation, buildScreeningIndex, screeningSummary } = require('./location-screening.js');
 
 const OVERPASS_URLS = [
   'https://overpass-api.de/api/interpreter',
@@ -794,11 +795,25 @@ function loadLocationsFromFile(filePath, defaultCategory) {
  * Merge imported locations into existing mockLocations.
  * Dedupes by id, same title within 80m, or same phone.
  */
-function mergeLocations(existing, incoming, { updateExisting = false } = {}) {
+/**
+ * screening:
+ *   'strict' (default for admin bulk imports): block and review are both kept out
+ *            of the map; `allowReview: true` lets an admin push review items after
+ *            looking at them (block is never added).
+ *   'block'  (own cards of masters): only block is refused, review is added and listed in `flagged`.
+ *   'off'    no screening (tests / trusted internal copies).
+ */
+function mergeLocations(
+  existing,
+  incoming,
+  { updateExisting = false, screening = 'strict', allowReview = false, screeningSkip = [] } = {}
+) {
   const result = existing.map((l) => ({ ...l }));
   const added = [];
   const skipped = [];
   const updated = [];
+  const flagged = [];
+  const screeningIndex = screening === 'off' ? null : buildScreeningIndex(existing);
 
   for (const loc of incoming) {
     const byId = result.findIndex((x) => x.id === loc.id);
@@ -829,13 +844,39 @@ function mergeLocations(existing, incoming, { updateExisting = false } = {}) {
       continue;
     }
 
+    if (screeningIndex) {
+      const screened = screenLocation(loc, { index: screeningIndex, skip: screeningSkip });
+      if (screened.verdict === 'block') {
+        skipped.push({ id: loc.id, reason: 'screening_block', screening: screeningSummary(screened) });
+        continue;
+      }
+      if (screened.verdict === 'review') {
+        if (screening === 'strict' && !allowReview) {
+          skipped.push({ id: loc.id, reason: 'screening_review', screening: screeningSummary(screened) });
+          continue;
+        }
+        flagged.push({ id: loc.id, screening: screeningSummary(screened) });
+      }
+    }
+
     // Strip importMeta from persisted object if you want cleaner data.json — keep it for audit
     const { importMeta, ...rest } = loc;
-    result.push({ ...rest, importSource: importMeta?.source || 'import' });
+    const next = { ...rest, importSource: importMeta?.source || 'import' };
+    result.push(next);
+    if (screeningIndex) {
+      // later items in the same batch are checked against the ones just added
+      const added1 = buildScreeningIndex([next]);
+      for (const key of ['byPhone', 'byTitleAddress', 'byTitle']) {
+        for (const [k, v] of added1[key]) {
+          if (!screeningIndex[key].has(k)) screeningIndex[key].set(k, []);
+          screeningIndex[key].get(k).push(...v);
+        }
+      }
+    }
     added.push(loc.id);
   }
 
-  return { locations: result, added, skipped, updated };
+  return { locations: result, added, skipped, updated, flagged };
 }
 
 async function searchGooglePlacesText({

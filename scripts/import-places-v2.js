@@ -74,7 +74,7 @@ async function main() {
     maxDetails: argValue('--max-details', undefined),
     onStage: async (chunk) => {
       if (!chunk.length || reportOnly) return;
-      const saved = await upsertImportCandidates(chunk);
+      const saved = await upsertImportCandidates(chunk, { existingLocations: locations });
       if (!saved.ok) {
         throw new Error(saved.error?.message || 'Не вдалося записати import_candidates. Застосуйте міграцію 021.');
       }
