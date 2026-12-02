@@ -1,6 +1,7 @@
 'use strict';
 
 const { getServiceRoleClient } = require('./supabaseClient.js');
+const { screenLocation, screeningSummary } = require('./location-screening.js');
 
 const TABLE = 'import_candidates';
 const SERVICE_ROLE_ERROR = { message: 'SUPABASE_SERVICE_ROLE_KEY is not set' };
@@ -11,7 +12,33 @@ function serviceClient() {
   return { client, error: null };
 }
 
-function rowFromCandidate(candidate) {
+/**
+ * Screen a candidate before it is stored. `block` is rejected outright (it can
+ * never be approved or published), `review` is forced to manual review. The
+ * result is kept in verification.screening so the admin can see why.
+ * `existing` (optional live locations) adds duplicate checks.
+ */
+function applyScreening(candidate, existing) {
+  const result = screenLocation(candidate, existing ? { existing } : {});
+  const verification = {
+    ...(candidate.verification && typeof candidate.verification === 'object' ? candidate.verification : {}),
+    screening: screeningSummary(result),
+  };
+  let status = candidate.status || 'pending';
+  let needsReview = Boolean(candidate.needs_review);
+  let rejectReason = candidate.reject_reason || null;
+  if (result.verdict === 'block') {
+    status = 'rejected';
+    needsReview = false;
+    rejectReason = `screening_block: ${result.codes.join(',')}`.slice(0, 200);
+  } else if (result.verdict === 'review') {
+    needsReview = true;
+  }
+  return { result, verification, status, needsReview, rejectReason };
+}
+
+function rowFromCandidate(candidate, existing) {
+  const screened = applyScreening(candidate, existing);
   return {
     place_id: candidate.place_id,
     wave: candidate.wave,
@@ -27,19 +54,19 @@ function rowFromCandidate(candidate) {
     proposed_working_hours: candidate.proposed_working_hours || '',
     classifier_confidence: candidate.classifier_confidence,
     classifier_reasoning: candidate.classifier_reasoning || '',
-    verification: candidate.verification || null,
+    verification: screened.verification,
     dedup_status: candidate.dedup_status,
     business_status: candidate.business_status || null,
     review_dates: candidate.review_dates || [],
     last_review_at: candidate.last_review_at || null,
-    status: candidate.status || 'pending',
-    needs_review: Boolean(candidate.needs_review),
-    reject_reason: candidate.reject_reason || null,
+    status: screened.status,
+    needs_review: screened.needsReview,
+    reject_reason: screened.rejectReason,
     updated_at: new Date().toISOString(),
   };
 }
 
-async function upsertImportCandidates(candidates) {
+async function upsertImportCandidates(candidates, { existingLocations } = {}) {
   const list = Array.isArray(candidates) ? candidates : [];
   if (!list.length) return { ok: true, upserted: 0, kept: 0 };
   let upserted = 0;
@@ -58,7 +85,7 @@ async function upsertImportCandidates(candidates) {
       kept += 1;
       continue;
     }
-    const payload = rowFromCandidate(candidate);
+    const payload = rowFromCandidate(candidate, existingLocations);
     if (existing) {
       const { error } = await client.from(TABLE).update(payload).eq('id', existing.id);
       if (error) return { ok: false, error, upserted, kept };
@@ -137,8 +164,14 @@ async function updateImportCandidate(id, patch) {
   return { ok: true, row: data };
 }
 
+function screeningVerdict(row) {
+  return row?.verification?.screening?.verdict || null;
+}
+
 function approvable(row) {
   if (!row || row.status !== 'pending') return false;
+  // screening `block` never goes live; `review` needs a human (single approve), never bulk
+  if (screeningVerdict(row) === 'block') return false;
   const dedup = String(row.dedup_status || '');
   return dedup === 'new' || dedup.startsWith('possible_branch_of ');
 }
@@ -150,7 +183,12 @@ async function bulkApproveImportCandidates({ wave, ids } = {}) {
   const targets = listed.rows.filter((row) => {
     if (wanted && !wanted.has(String(row.id))) return false;
     if (wanted) return approvable(row);
-    return approvable(row) && !row.needs_review && String(row.dedup_status) === 'new';
+    return (
+      approvable(row) &&
+      !row.needs_review &&
+      screeningVerdict(row) !== 'review' &&
+      String(row.dedup_status) === 'new'
+    );
   });
   let approved = 0;
   for (const row of targets) {
@@ -170,4 +208,6 @@ module.exports = {
   updateImportCandidate,
   bulkApproveImportCandidates,
   approvable,
+  applyScreening,
+  screeningVerdict,
 };

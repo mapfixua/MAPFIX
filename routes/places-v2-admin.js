@@ -149,7 +149,7 @@ function mountPlacesV2Admin(app, deps) {
           return listed.rows;
         },
         upsertCandidates: async (rows) => {
-          const saved = await upsertImportCandidates(rows);
+          const saved = await upsertImportCandidates(rows, { existingLocations: data.mockLocations || [] });
           if (!saved.ok) {
             return { ok: false, error: { message: migrationHint(saved.error?.message) } };
           }

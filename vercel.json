@@ -32,6 +32,8 @@
           "catalog-clicks-store.js",
           "location-photos.js",
           "places-import.js",
+          "location-screening.js",
+          "phone-normalize.js",
           "otp-auth.js",
           "routes/**",
           "catalog-data.js",

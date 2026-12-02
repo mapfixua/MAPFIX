@@ -104,6 +104,7 @@ const {
   locationNeedsGoogleReviews,
   enrichLocationGoogleReviews,
 } = require('./places-import.js');
+const { screenLocation, screeningSummary, CONTENT_CODES } = require('./location-screening.js');
 const { mountPlacesV2Admin } = require('./routes/places-v2-admin.js');
 const {
   fetchLocationsFromSupabase,
@@ -457,6 +458,39 @@ function isImportedLocation(loc) {
   if (loc.importSource) return true;
   if (String(loc.id || '').startsWith('loc-imp-')) return true;
   return false;
+}
+
+/** Merge options for admin bulk imports: screening block/review stay off the map unless an admin pushes review items. */
+function adminMergeOptions(req) {
+  return { screening: 'strict', allowReview: Boolean(req.body?.allowScreeningReview) };
+}
+
+/** Screening verdict (skipped or flagged) for one id after mergeLocations. */
+function screeningFromMerge(merged, id) {
+  const skipped = (merged.skipped || []).find((x) => x.id === id && x.screening);
+  if (skipped) return skipped.screening;
+  const flagged = (merged.flagged || []).find((x) => x.id === id);
+  return flagged ? flagged.screening : null;
+}
+
+/** Points that screening kept off the map must not be re-sent to the database. */
+function withoutScreened(list, skipped) {
+  const blocked = new Set(
+    (skipped || []).filter((x) => String(x.reason).startsWith('screening')).map((x) => x.id)
+  );
+  return list.filter((l) => !blocked.has(l.id));
+}
+
+/** Human message when mergeLocations skipped a single point. */
+function skippedPointMessage(skipped) {
+  const hit = (skipped || [])[0];
+  if (hit?.reason === 'screening_block') {
+    return 'Точку не додано: не пройшла перевірку (заборонена тематика, тест, дубль або закритий заклад)';
+  }
+  if (hit?.reason === 'screening_review') {
+    return 'Точку не додано автоматично: потрібна ручна перевірка (див. skipped[].screening)';
+  }
+  return 'Схожа точка вже є на карті';
 }
 
 function activeLocations(list) {
@@ -3085,7 +3119,7 @@ app.post('/api/admin/import-places', requireAuth, requireAdmin, async (req, res)
     const data = await readData();
     const active = activeLocations(data.mockLocations);
     const trash = trashedLocations(data.mockLocations);
-    const merged = mergeLocations(active, incoming);
+    const merged = mergeLocations(active, incoming, adminMergeOptions(req));
 
     if (!dryRun) {
       data.mockLocations = [...merged.locations, ...trash];
@@ -3106,6 +3140,7 @@ app.post('/api/admin/import-places', requireAuth, requireAdmin, async (req, res)
       importSource: l.importSource || meta.source || source,
       willAdd: merged.added.includes(l.id),
       willSkip: Boolean(merged.skipped.find((s) => s.id === l.id)),
+      screening: screeningFromMerge(merged, l.id),
     }));
 
     res.json({
@@ -3118,6 +3153,7 @@ app.post('/api/admin/import-places', requireAuth, requireAdmin, async (req, res)
       added: merged.added.length,
       skipped: merged.skipped.length,
       skippedDetails: merged.skipped.slice(0, 50),
+      flagged: merged.flagged,
       total: dryRun ? active.length : merged.locations.length,
       candidates: preview,
       preview: preview.slice(0, 20),
@@ -3201,7 +3237,7 @@ app.post('/api/admin/import-city-gemini', requireAuth, requireAdmin, async (req,
 
     const active = activeLocations(data.mockLocations);
     const trash = trashedLocations(data.mockLocations);
-    const merged = mergeLocations(active, incoming);
+    const merged = mergeLocations(active, incoming, adminMergeOptions(req));
 
     if (!dryRun) {
       if (!incoming.length) {
@@ -3209,7 +3245,10 @@ app.post('/api/admin/import-city-gemini', requireAuth, requireAdmin, async (req,
       }
       data.mockLocations = [...merged.locations, ...trash];
       const created = merged.locations.filter((l) => merged.added.includes(l.id));
-      await persistLocationsPatch(data, created.length ? created : incoming);
+      await persistLocationsPatch(
+        data,
+        created.length ? created : withoutScreened(incoming, merged.skipped)
+      );
     }
 
     const preview = incoming.map((l) => {
@@ -3234,6 +3273,7 @@ app.post('/api/admin/import-city-gemini', requireAuth, requireAdmin, async (req,
         importSource: l.importSource || 'region_gemini',
         willAdd: merged.added.includes(l.id),
         willSkip: Boolean(merged.skipped.find((s) => s.id === l.id)),
+        screening: screeningFromMerge(merged, l.id),
         _location: l,
       };
     });
@@ -3252,6 +3292,7 @@ app.post('/api/admin/import-city-gemini', requireAuth, requireAdmin, async (req,
       added: merged.added.length,
       skipped: merged.skipped.length,
       skippedDetails: merged.skipped.slice(0, 50),
+      flagged: merged.flagged,
       geminiConfigured: Boolean(GEMINI_API_KEY),
       placesConfigured: Boolean(process.env.GOOGLE_PLACES_API_KEY || process.env.GOOGLE_MAPS_API_KEY),
       candidates: preview,
@@ -3460,7 +3501,7 @@ app.post('/api/admin/import-telegram-ads', requireAuth, requireAdmin, async (req
     const ready = incoming.filter(
       (l) => Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng))
     );
-    const merged = mergeLocations(active, ready);
+    const merged = mergeLocations(active, ready, adminMergeOptions(req));
 
     if (!dryRun) {
       if (!ready.length) {
@@ -3470,7 +3511,10 @@ app.post('/api/admin/import-telegram-ads', requireAuth, requireAdmin, async (req
       }
       data.mockLocations = [...merged.locations, ...trash];
       const created = merged.locations.filter((l) => merged.added.includes(l.id));
-      await persistLocationsPatch(data, created.length ? created : ready);
+      await persistLocationsPatch(
+        data,
+        created.length ? created : withoutScreened(ready, merged.skipped)
+      );
     }
 
     const preview = incoming.map((l) => previewTelegramCandidate(l, catalog, merged));
@@ -3486,6 +3530,7 @@ app.post('/api/admin/import-telegram-ads', requireAuth, requireAdmin, async (req
       added: merged.added.length,
       skipped: merged.skipped.length,
       skippedDetails: merged.skipped.slice(0, 50),
+      flagged: merged.flagged,
       missingCoords: preview.filter((p) => p.needsCoords).length,
       geminiConfigured: Boolean(GEMINI_API_KEY),
       bot: getTelegramStatus(),
@@ -3569,7 +3614,11 @@ async function handleGoogleMapsUrlImport(req, res, { adminImport = false } = {})
 
     const active = activeLocations(data.mockLocations);
     const trash = trashedLocations(data.mockLocations);
-    const merged = mergeLocations(active, [loc], { updateExisting: false });
+    const merged = mergeLocations(active, [loc], {
+      updateExisting: false,
+      screening: adminImport ? 'strict' : 'block',
+      allowReview: Boolean(req.body?.allowScreeningReview) && adminImport,
+    });
 
     const subcategoryNames = subcategories.map((key) => ({
       key,
@@ -3579,7 +3628,7 @@ async function handleGoogleMapsUrlImport(req, res, { adminImport = false } = {})
     if (!dryRun) {
       if (!merged.added.length) {
         return res.status(409).json({
-          error: 'Схожа точка вже є на карті',
+          error: skippedPointMessage(merged.skipped),
           skipped: merged.skipped,
           place,
           ai,
@@ -5131,6 +5180,19 @@ app.post('/api/provider/locations', requireAuth, rejectClientFromPanel, requireP
     if (loc.providerId !== user.id) {
       return res.status(500).json({ error: 'Помилка прив\'язки локації до користувача' });
     }
+    // Only `block` stops a card (18+, casino/loans, alcohol/tobacco, test names, exact duplicate).
+    // Admins may create QA cards, so test names are not blocked for them.
+    const screened = screenLocation(loc, {
+      existing: activeLocations(data.mockLocations),
+      skip: user.role === 'admin' ? ['test_name'] : [],
+    });
+    if (screened.verdict === 'block') {
+      return res.status(422).json({
+        error: 'Картку не можна додати: назва або опис не підходять для сервісу Mapfix, або така картка вже є. Напишіть у підтримку, якщо це помилка.',
+        code: 'screening_block',
+        screening: screeningSummary(screened),
+      });
+    }
     data.mockLocations.push(loc);
     await persistLocationsPatch(data, [loc]);
     res.status(201).json({ ok: true, location: loc });
@@ -5147,6 +5209,23 @@ app.put('/api/provider/locations/:id', requireAuth, requireProviderOrAdmin, asyn
     const loc = findLocation(data, req.params.id);
     if (!canManageLocation(loc, user)) {
       return res.status(403).json({ error: 'Немає доступу до цієї локації' });
+    }
+
+    // A master cannot turn an existing card into a forbidden topic by editing it.
+    // Checked on a copy before anything is changed in the cached object.
+    if (['title', 'text', 'address'].some((f) => req.body[f] !== undefined)) {
+      const preview = { ...loc };
+      for (const f of ['title', 'text', 'address']) {
+        if (req.body[f] !== undefined) preview[f] = req.body[f];
+      }
+      const screened = screenLocation(preview, { only: CONTENT_CODES });
+      if (screened.verdict === 'block') {
+        return res.status(422).json({
+          error: 'Назва або опис не підходять для сервісу Mapfix. Напишіть у підтримку, якщо це помилка.',
+          code: 'screening_block',
+          screening: screeningSummary(screened),
+        });
+      }
     }
 
     const fields = ['title', 'text', 'address', 'workingHours', 'openStatus'];
@@ -5854,10 +5933,10 @@ app.post('/api/provider/import/place', requireAuth, requireProvider, async (req,
 
     const loc = googlePlaceToLocation(place, { providerId: user.id, cat });
     const data = await readData();
-    const merged = mergeLocations(data.mockLocations, [loc], { updateExisting: false });
+    const merged = mergeLocations(data.mockLocations, [loc], { updateExisting: false, screening: 'block' });
     if (!merged.added.length) {
       return res.status(409).json({
-        error: 'Схожа точка вже є на карті',
+        error: skippedPointMessage(merged.skipped),
         skipped: merged.skipped,
       });
     }
@@ -5905,7 +5984,11 @@ async function handleExcelImport(req, res, { asSystem = false } = {}) {
     const data = await readData();
     const active = activeLocations(data.mockLocations);
     const trash = trashedLocations(data.mockLocations);
-    const merged = mergeLocations(active, incoming, { updateExisting: false });
+    const merged = mergeLocations(active, incoming, {
+      updateExisting: false,
+      screening: asSystem ? 'strict' : 'block',
+      allowReview: Boolean(req.body?.allowScreeningReview) && asSystem,
+    });
     const created = merged.locations
       .filter((l) => merged.added.includes(l.id))
       .map((l) => ({
@@ -5925,6 +6008,7 @@ async function handleExcelImport(req, res, { asSystem = false } = {}) {
       skipped: merged.skipped.length,
       locations: created,
       skippedDetails: merged.skipped,
+      flagged: merged.flagged,
       errors,
     });
   } catch (err) {
