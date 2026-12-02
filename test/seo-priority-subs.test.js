@@ -80,14 +80,15 @@ test('new landing titles name the service in Ukrainian', () => {
   assert.match(brows.h1, /Брови: корекція, ламінування/);
   assert.match(brows.title, /корекція, ламінування/);
   assert.match(depilation.h1, /Депіляція та епіляція у Києві/);
-  assert.match(district.h1, /Стоматологія на Коцюбинському/);
+  assert.match(district.h1, /Стоматологія у Коцюбинському/);
   assert.match(district.title.toLowerCase(), /стоматолог/);
 });
 
 test('sitemap lists the new city landings and skips a thin district page', () => {
   const thin = at('solo', 'home', 'ac_climate', 50.4906, 30.3347, 'Коцюбинське');
   const categories = ['home', 'medical', 'repair', 'beauty'].map((key) => ({ key }));
-  const sm = seo.sitemapXml({ categories, locations: [thin] });
+  const cityLocs = NEW_SUBS.map(([cat, sub]) => at(`city-${cat}-${sub}`, cat, sub, 50.45, 30.52, 'Київ, Хрещатик'));
+  const sm = seo.sitemapXml({ categories, locations: [thin, ...cityLocs] });
   for (const [cat, sub] of NEW_SUBS) {
     assert.match(sm, new RegExp(`/kyiv/${cat}/${sub}</loc>`));
   }
@@ -152,9 +153,11 @@ test('plain category pages reuse the FAQ builder in JSON-LD and crawler HTML', (
   assert.equal(faqs.length, 1);
   assert.match(faqs[0].mainEntity[0].name, /у Києві/);
   assert.equal(faqs[0].mainEntity[0]['@type'], 'Question');
-  const html = seo.crawlerHtml(seo.buildSeo(landing, data), landing, data);
+  // The FAQ in JSON-LD is shown to people in the visible block, so it must not be repeated in the hidden crawler copy.
+  const html = seo.visibleSeoHtml(seo.buildSeo(landing, data), landing, data);
   assert.match(html, /Як швидко знайти/);
   assert.ok(html.includes(faqs[0].mainEntity[0].name));
+  assert.ok(html.includes(faqs[0].mainEntity[0].acceptedAnswer.text));
 
   const page2 = seo.jsonLdGraph(seo.buildSeo({ ...landing, page: 2 }, data), { ...landing, page: 2 }, data);
   assert.equal(page2['@graph'].some((node) => node['@type'] === 'FAQPage'), false);
@@ -164,13 +167,24 @@ test('plain category pages reuse the FAQ builder in JSON-LD and crawler HTML', (
   assert.equal(subGraph['@graph'].some((node) => node['@type'] === 'FAQPage'), false);
 
   const districtLanding = { loc: '', cat: 'home', area: 'kotsiubynske', sub: 'plumber', page: 1 };
+  const localLocs = [
+    at('k1', 'home', 'plumber', 50.4906, 30.3347, 'Коцюбинське'),
+    at('k2', 'home', 'plumber', 50.491, 30.335, 'Коцюбинське'),
+  ];
   const district = seo.areaServiceContent(
+    seo.buildSeo(districtLanding, data),
+    districtLanding,
+    seo.buildListing(districtLanding, localLocs)
+  );
+  assert.match(district.faq[0].q, /у Коцюбинському/);
+  assert.match(district.intro, /радіусі близько/);
+  const empty = seo.areaServiceContent(
     seo.buildSeo(districtLanding, data),
     districtLanding,
     seo.buildListing(districtLanding, locs)
   );
-  assert.match(district.faq[0].q, /на Коцюбинському/);
-  assert.match(district.intro, /радіусі близько/);
+  assert.match(empty.intro, /поки що на Mapfix немає карток/);
+  assert.doesNotMatch(empty.intro, /радіусі близько/);
 });
 
 test('client subcategory copy matches the server formulas', () => {

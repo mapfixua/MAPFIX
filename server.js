@@ -24,6 +24,7 @@ const { attachAuth, setAuthCookie, clearAuthCookie } = require('./auth-jwt.js');
 const { resolveProjectRoot, resolvePublicDir } = require('./paths.js');
 const {
   injectSeoIntoHtml,
+  visibleSeoHtml,
   robotsTxt,
   sitemapXml,
   legacyHostRedirectUrl,
@@ -871,6 +872,7 @@ async function serveMapPage(req, res) {
       jsonLd: jsonLdGraph(seo, landing, seoData),
       bootScript: landingBootScript(landing),
       crawlerHtml: crawlerHtml(seo, landing, seoData),
+      visibleHtml: visibleSeoHtml(seo, landing, seoData),
       landing,
       seoData,
       noindex: Boolean(decision.noindex),
@@ -961,6 +963,9 @@ app.get('/sitemap.xml', async (_req, res) => {
   try {
     const data = await readData();
     const categories = Object.keys(data.masterCatalog || {}).map((key) => ({ key }));
+    const subcats = Object.entries(data.masterCatalog || {}).flatMap(([cat, row]) =>
+      Object.keys(row?.subcats || {}).map((sub) => ({ cat, sub }))
+    );
     const locations = publicLocations(data.mockLocations)
       .filter((loc) => loc && loc.id)
       .slice(0, 5000)
@@ -978,7 +983,7 @@ app.get('/sitemap.xml', async (_req, res) => {
         lastmod: String(loc.updatedAt || loc.claimedAt || loc.createdAt || '').slice(0, 10),
       }));
     res.set('Cache-Control', 'public, max-age=1800');
-    res.type('application/xml').send(sitemapXml({ categories, locations }));
+    res.type('application/xml').send(sitemapXml({ categories, subcats, locations }));
   } catch (err) {
     console.error('[GET /sitemap.xml]', err);
     res.status(500).type('text/plain').send('sitemap error');

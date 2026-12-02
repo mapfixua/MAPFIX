@@ -165,6 +165,68 @@
             white-space: nowrap;
             border: 0;
         }
+        /* Visible SEO text under the list (district and district service pages). */
+        .seo-about {
+            flex: 0 0 auto;
+            box-sizing: border-box;
+            margin: 4px 0 0;
+            padding: 14px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            color: var(--ink);
+            font-size: 13px;
+            font-weight: 500;
+            line-height: 1.5;
+            text-align: left;
+            overflow-wrap: anywhere;
+        }
+        .seo-about[hidden] { display: none; }
+        .sidebar-view > .seo-about {
+            margin: 0 12px 8px;
+            max-height: 34vh;
+            overflow: auto;
+        }
+        .seo-about h2 { margin: 0 0 6px; font-size: 14px; font-weight: 800; line-height: 1.3; }
+        .seo-about h3 {
+            margin: 14px 0 6px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            color: var(--muted);
+        }
+        .seo-about p { margin: 0 0 8px; }
+        .seo-about-faq { margin: 0; }
+        .seo-about-faq dt { margin: 10px 0 2px; font-weight: 800; }
+        .seo-about-faq dd { margin: 0; color: #475569; }
+        .seo-about-note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+        .seo-about-prices { margin: 0 0 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; }
+        .seo-about-card { display: inline-block; margin-bottom: 4px; color: var(--ink); font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+        .seo-about-prices ul { margin: 0; padding: 0; list-style: none; }
+        .seo-about-prices li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-top: 1px solid #e5e7eb; }
+        .seo-about-prices li:first-child { border-top: 0; }
+        .seo-about-prices b { white-space: nowrap; font-weight: 800; }
+        .seo-about-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+        .seo-about-links li { margin: 0; }
+        .seo-about-links a {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: #f8fafc;
+            color: var(--ink);
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .seo-about-links a:hover, .seo-about-links a:focus-visible { border-color: var(--ink); }
+        .seo-about-count { font-size: 11px; font-weight: 800; color: var(--muted); }
+        .seo-about-more { margin: 12px 0 0; font-weight: 700; }
+        .seo-about-more a, .seo-about-cta a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 700; }
+        .seo-about-cta { margin: 12px 0 0; }
         .category-card.active {
             border-color: var(--ink);
             background: #fff;
