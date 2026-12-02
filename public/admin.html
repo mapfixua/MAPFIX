@@ -3301,6 +3301,9 @@
       document.getElementById('supportBackBtn').onclick = () => loadAdminSupportTickets();
       document.getElementById('supportSaveBtn').onclick = async () => {
         const msgEl = document.getElementById('supportAdminMsg');
+        const saveBtn = document.getElementById('supportSaveBtn');
+        if (saveBtn.disabled) return;
+        saveBtn.disabled = true;
         try {
           const photos = await filesToDataUrls(document.getElementById('supportAdminPhotos').files, 3);
           const body = {
@@ -3316,16 +3319,21 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Помилка збереження');
-          msgEl.style.display = 'block';
-          msgEl.className = 'msg ok';
-          msgEl.textContent = 'Збережено';
           openAdminSupportDetail(t.id, [data.ticket, ...(tickets || []).filter((x) => x.id !== t.id)]);
+          const doneEl = document.getElementById('supportAdminMsg');
+          const delivery = data.delivery || {};
+          doneEl.style.display = 'block';
+          doneEl.className = delivery.status === 'failed' || delivery.status === 'no_contact' ? 'msg err' : 'msg ok';
+          doneEl.textContent = delivery.summary ? 'Збережено. ' + delivery.summary : 'Збережено';
           const countEl = document.getElementById('navCountSupport');
           if (countEl) {
-            const list = await apiFetch('/api/admin/support/tickets');
-            countEl.textContent = String(list.openCount || 0);
+            try {
+              const list = await apiFetch('/api/admin/support/tickets');
+              countEl.textContent = String(list.openCount || 0);
+            } catch (_) {}
           }
         } catch (err) {
+          saveBtn.disabled = false;
           msgEl.style.display = 'block';
           msgEl.className = 'msg err';
           msgEl.textContent = err.message;
