@@ -21,7 +21,25 @@ function publishBlockReason(row) {
   return 'dedup';
 }
 
+function isOsmCandidate(row) {
+  return /^osm:/.test(String(row?.place_id || ''));
+}
+
+/** https://www.openstreetmap.org/node/123 from place_id `osm:node/123` or raw_payload.osm. */
+function osmUrlForCandidate(row) {
+  const fromPayload = row?.raw_payload?.osm;
+  let type = fromPayload?.type;
+  let id = fromPayload?.id;
+  if (!type || !id) {
+    const m = String(row?.place_id || '').match(/^osm:(node|way|relation)\/(\d+)$/);
+    if (m) [, type, id] = m;
+  }
+  if (!/^(node|way|relation)$/.test(String(type || '')) || !/^\d+$/.test(String(id || ''))) return '';
+  return `https://www.openstreetmap.org/${type}/${id}`;
+}
+
 function buildLocationFromCandidate(row, masterCatalog) {
+  const osm = isOsmCandidate(row);
   const placeId = String(row.place_id || '').replace(/^places\//, '');
   const cat = row.proposed_cat || 'home';
   const sub = Array.isArray(row.proposed_subcats) ? row.proposed_subcats[0] : null;
@@ -38,7 +56,9 @@ function buildLocationFromCandidate(row, masterCatalog) {
     lng: Number(row.proposed_lng),
     cat,
     title: String(row.proposed_title || '').trim() || 'Заклад',
-    text: 'Імпортовано з Google Maps (Київ / Коцюбинське).',
+    text: osm
+      ? `Імпортовано з OpenStreetMap. © OpenStreetMap contributors${osmUrlForCandidate(row) ? `: ${osmUrlForCandidate(row)}` : ''}`
+      : 'Імпортовано з Google Maps (Київ / Коцюбинське).',
     rating: Number(details.rating || textSnap.rating) || 0,
     reviewsCount: Number(details.userRatingCount || textSnap.reviewsCount) || reviews.length || 0,
     openStatus: 'open',
@@ -50,9 +70,10 @@ function buildLocationFromCandidate(row, masterCatalog) {
     prices,
     reviews,
     views: 0,
-    importSource: 'places_v2',
-    googlePlaceId: placeId,
-    businessStatus: row.business_status || details.businessStatus || 'OPERATIONAL',
+    importSource: osm ? 'osm' : 'places_v2',
+    // OSM ids are not Google place ids: keep the unique google_place_id column NULL.
+    googlePlaceId: osm ? null : placeId,
+    businessStatus: row.business_status || details.businessStatus || (osm ? null : 'OPERATIONAL'),
     lastReviewAt: row.last_review_at || null,
     reviewDates: Array.isArray(row.review_dates) ? row.review_dates : [],
   };
@@ -103,12 +124,12 @@ function selectPublishable(rows, locations, masterCatalog) {
       skipped.push({ id: row.id, placeId: row.place_id, reason: 'id_exists' });
       continue;
     }
-    if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng) || !loc.googlePlaceId) {
+    if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng) || (!loc.googlePlaceId && loc.importSource !== 'osm')) {
       skipped.push({ id: row.id, placeId: row.place_id, reason: 'incomplete' });
       continue;
     }
     seenIds.add(loc.id);
-    seenPlaces.add(loc.googlePlaceId);
+    if (loc.googlePlaceId) seenPlaces.add(loc.googlePlaceId);
     created.push({ candidateId: row.id, location: loc });
   }
   return { created, skipped };
@@ -118,5 +139,7 @@ module.exports = {
   locationIdForPlace,
   publishBlockReason,
   buildLocationFromCandidate,
+  isOsmCandidate,
+  osmUrlForCandidate,
   selectPublishable,
 };

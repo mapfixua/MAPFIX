@@ -696,6 +696,11 @@ function normalizeCardText(text) {
     .trim();
 }
 
+/** «Імпортовано з OpenStreetMap. © OpenStreetMap contributors: https://www.openstreetmap.org/node/1» (places-publish.js). */
+const OSM_CREDIT_STUB_RE =
+  /^імпортовано з openstreetmap\.\s*©\s*openstreetmap contributors(?::\s*https:\/\/www\.openstreetmap\.org\/(?:node|way|relation)\/\d+)?[.!?]?$/i;
+const OSM_CREDIT_URL_RE = /https:\/\/www\.openstreetmap\.org\/(?:node|way|relation)\/\d+/;
+
 /** Empty text and machine import stubs. A sentence written by a master is not a stub. */
 function isImportTemplateText(text) {
   const s = normalizeCardText(text);
@@ -706,6 +711,7 @@ function isImportTemplateText(text) {
   if (/^імпортовано з openstreetmap(?:\s*\([^)]{0,80}\))?[.!?]?$/i.test(s)) return true;
   if (/^знайдено в openstreetmap(?:\s*\([^)]{0,80}\))?[.!?]?$/i.test(s)) return true;
   if (/^імпортовано з csv[.!?]?$/i.test(s)) return true;
+  if (OSM_CREDIT_STUB_RE.test(s)) return true;
   if (/^тип:\s*[a-z0-9_]+(?:\s*,\s*[a-z0-9_]+){0,12}[.!?]?$/i.test(s)) return true;
   return false;
 }
@@ -982,6 +988,17 @@ function publicCardText(loc, catalog) {
   const collapsed = normalizeCardText(loc?.text);
   if (!isImportTemplateText(collapsed)) return collapsed;
   return generatedCardParagraph(loc, catalog);
+}
+
+/**
+ * Card text for the visible card: same as publicCardText, but an imported OSM card keeps its
+ * ODbL credit with the link to the source object after the generated sentence.
+ */
+function publicCardTextWithCredit(loc, catalog) {
+  const base = publicCardText(loc, catalog);
+  const collapsed = normalizeCardText(loc?.text);
+  const url = OSM_CREDIT_STUB_RE.test(collapsed) ? (collapsed.match(OSM_CREDIT_URL_RE) || [''])[0] : '';
+  return url ? `${base} © OpenStreetMap contributors: ${url}` : base;
 }
 
 /** «Назва: тип, населений пункт | Mapfix». The name is clipped, the type and place never are. */
@@ -3044,6 +3061,7 @@ module.exports = {
   seoForLocation,
   isImportTemplateText,
   publicCardText,
+  publicCardTextWithCredit,
   buildSeo,
   jsonLdGraph,
   crawlerHtml,
