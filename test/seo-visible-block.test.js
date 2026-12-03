@@ -223,3 +223,85 @@ test('no card prices, no price block and no price in the snippet', () => {
   assert.doesNotMatch(built.title, /грн/);
   assert.doesNotMatch(seo.visibleSeoHtml(built, landing, data), /Послуги й ціни з карток/);
 });
+
+// Landing pages from real search wording (шиномонтаж / перукарня / манікюр Коцюбинське) and internal links.
+const mk = (id, cat, sub, lat, lng, address) => ({ id, title: `Місце ${id}`, cat, subcats: [sub], lat, lng, address, phone: '+380000000000' });
+const LAND_CATALOG = {
+  auto: { name: 'Авто', subcats: { tyres: { name: 'Шиномонтаж' }, wash: { name: 'Автомийка' } } },
+  beauty: { name: 'Краса', subcats: { hair: { name: 'Перукар' }, nails: { name: 'Манікюр' }, cosmetology: { name: 'Косметолог' } } },
+};
+const KOTS_AT = [50.4906, 30.3347];
+const LAND_LOCS = [
+  mk('t1', 'auto', 'tyres', ...KOTS_AT, 'Коцюбинське'),
+  mk('t2', 'auto', 'tyres', 50.491, 30.335, 'Коцюбинське'),
+  mk('t3', 'auto', 'tyres', 50.45, 30.52, 'Київ'),
+  mk('h1', 'beauty', 'hair', ...KOTS_AT, 'Коцюбинське'),
+  mk('h2', 'beauty', 'hair', 50.4909, 30.3349, 'Коцюбинське'),
+  mk('h3', 'beauty', 'hair', 50.45, 30.5, 'Київ'),
+  mk('n1', 'beauty', 'nails', ...KOTS_AT, 'Коцюбинське'),
+  mk('n2', 'beauty', 'nails', 50.491, 30.335, 'Коцюбинське'),
+  mk('n3', 'beauty', 'nails', 50.44, 30.51, 'Київ'),
+  mk('c1', 'beauty', 'cosmetology', ...KOTS_AT, 'Коцюбинське'),
+  mk('c2', 'beauty', 'cosmetology', 50.44, 30.5, 'Київ'),
+  mk('w1', 'auto', 'wash', 50.4, 30.4, 'Київ'),
+];
+const LAND_DATA = { masterCatalog: LAND_CATALOG, mockLocations: LAND_LOCS };
+const landing = (o) => ({ loc: '', cat: '', area: '', sub: '', page: 1, ...o });
+
+test('district service snippet carries the real number of cards and the service wording', () => {
+  const tyres = seo.buildSeo(landing({ cat: 'auto', sub: 'tyres', area: 'kotsiubynske' }), LAND_DATA);
+  assert.equal(tyres.title, 'Шиномонтаж у Коцюбинському: 2 місця на карті | Mapfix');
+  assert.match(tyres.description, /2 місця на карті Mapfix — сезонна заміна, балансування/);
+  assert.ok(tyres.description.length <= 160);
+  const hair = seo.buildSeo(landing({ cat: 'beauty', sub: 'hair', area: 'kotsiubynske' }), LAND_DATA);
+  assert.match(hair.title, /^Перукарня у Коцюбинському: 2 місця/);
+  // One card in the district: page is noindex, the snippet keeps the generic copy without a count.
+  const lone = seo.buildSeo(landing({ cat: 'beauty', sub: 'cosmetology', area: 'kotsiubynske' }), LAND_DATA);
+  assert.doesNotMatch(lone.title, /місц/);
+  // City page: no count in the snippet.
+  const city = seo.buildSeo(landing({ cat: 'auto', sub: 'tyres' }), LAND_DATA);
+  assert.doesNotMatch(city.title, /місц/);
+});
+
+test('city service and category pages link to indexable pages only, with real counts', () => {
+  const cat = landing({ cat: 'beauty' });
+  const html = seo.visibleSeoHtml(seo.buildSeo(cat, LAND_DATA), cat, LAND_DATA);
+  assert.match(html, /href="\/kyiv\/beauty\/hair"/);
+  assert.match(html, /href="\/kyiv\/beauty\/nails"/);
+  assert.match(html, /href="\/kyiv\/kotsiubynske\/beauty"/);
+  const links = [...html.matchAll(/href="(\/kyiv[^"]*)"/g)].map((m) => m[1]);
+  for (const href of links) {
+    const parts = href.split('/').filter(Boolean).slice(1);
+    const area = ['kotsiubynske', 'sviatoshyn', 'borshchahivka', 'akademmistechko'].includes(parts[0]) ? parts.shift() : '';
+    const l = { loc: '', cat: parts[0] || '', sub: parts[1] || '', area, page: 1 };
+    assert.equal(seo.buildListing(l, LAND_LOCS).noindex, false, href);
+  }
+  const sub = landing({ cat: 'auto', sub: 'tyres' });
+  const subHtml = seo.visibleSeoHtml(seo.buildSeo(sub, LAND_DATA), sub, LAND_DATA);
+  assert.match(subHtml, /href="\/kyiv\/kotsiubynske\/auto\/tyres"/);
+  assert.doesNotMatch(subHtml, /\/kyiv\/auto\/tyres"[^>]*>[^<]*<span/);
+});
+
+test('home gets a visible «Популярні запити» block whose FAQ matches the JSON-LD', () => {
+  const home = landing({});
+  const built = seo.buildSeo(home, LAND_DATA);
+  const html = seo.visibleSeoHtml(built, home, LAND_DATA);
+  assert.match(html, /data-path="\/"/);
+  assert.match(html, /Популярні запити/);
+  assert.match(html, /href="\/kyiv\/beauty"/);
+  const graph = seo.jsonLdGraph(built, home, LAND_DATA);
+  const faq = graph['@graph'].find((n) => n['@type'] === 'FAQPage');
+  for (const row of faq.mainEntity) {
+    assert.ok(html.includes(row.name), row.name);
+    assert.ok(html.includes(row.acceptedAnswer.text), row.acceptedAnswer.text);
+  }
+  const crawler = seo.crawlerHtml(built, home, LAND_DATA);
+  assert.doesNotMatch(crawler, /Як знайти сантехніка в Києві/);
+});
+
+test('client hair copy mirrors the server', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../public/js/mapfix-app.js'), 'utf8');
+  const server = seo.seoForCategory('beauty', 'Краса', '', 'hair', '').title;
+  assert.ok(app.includes("'Перукарня{p} — стрижки, фарбування, укладка | Mapfix'"));
+  assert.equal("Перукарня{p} — стрижки, фарбування, укладка | Mapfix".replace('{p}', ' у Києві'), server);
+});
