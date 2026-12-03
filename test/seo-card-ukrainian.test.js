@@ -12,8 +12,13 @@ const catalog = {
     subcats: {
       nails: { name: 'Нігтьовий сервіс' },
       hair: { name: 'Перукарня' },
-      massage: { name: 'Масаж' },
-      erotic_massage: { name: 'Еротичний масаж', discreet: true },
+      massage: {
+        name: 'Масаж',
+        items: [
+          { name: 'Класичний масаж спини (30 хв)' },
+          { name: 'Еротичний масаж', discreet: true, tags: ['еротичний масаж', 'nuru'] },
+        ],
+      },
     },
   },
   repair: {
@@ -27,7 +32,7 @@ const salon = {
   title: 'Erotic massage Kiev salon, nuru , body',
   text: 'Знайдено на Google Maps',
   cat: 'beauty',
-  subcats: ['erotic_massage'],
+  subcats: ['massage'],
   address: 'вулиця Прорізна, 11, Київ, 01135',
   phone: '+380638555050',
   schedule: {},
@@ -146,18 +151,15 @@ test('discreet service stays off the home page and general collections', () => {
   assert.equal(beauty.filtered.some((row) => row.id === salon.id), false);
   const massage = seo.buildListing({ loc: '', cat: 'beauty', area: '', sub: 'massage', page: 1 }, locs);
   assert.equal(massage.filtered.some((row) => row.id === salon.id), false);
-  const own = seo.buildListing({ loc: '', cat: 'beauty', area: '', sub: 'erotic_massage', page: 1 }, locs);
-  assert.equal(own.filtered.map((row) => row.id).join(), salon.id);
   const sm = seo.sitemapXml({
     categories: [{ key: 'beauty' }, { key: 'repair' }],
     subcats: [
       { cat: 'beauty', sub: 'nails' },
       { cat: 'beauty', sub: 'massage' },
-      { cat: 'beauty', sub: 'erotic_massage' },
     ],
     locations: locs,
   });
-  assert.match(sm, /\/kyiv\/beauty\/erotic_massage</);
+  assert.doesNotMatch(sm, /erotic_massage/);
   assert.match(sm, /\/p\/loc-imp-5c17c2ba</);
   const homeHtml = seo.visibleSeoHtml(seo.buildSeo({ loc: '', cat: '', area: '', sub: '', page: 1 }, data), { loc: '', cat: '', area: '', sub: '', page: 1 }, data);
   assert.doesNotMatch(homeHtml, /erotic_massage|Еротичний масаж/);
@@ -167,6 +169,26 @@ test('discreet service stays off the home page and general collections', () => {
     data
   );
   assert.doesNotMatch(beautyHtml, /erotic_massage|Еротичний масаж/);
+  const massageHtml = seo.visibleSeoHtml(
+    seo.buildSeo({ loc: '', cat: 'beauty', area: '', sub: 'massage', page: 1 }, data),
+    { loc: '', cat: 'beauty', area: '', sub: 'massage', page: 1 },
+    data
+  );
+  assert.doesNotMatch(massageHtml, /erotic_massage|Еротичний масаж|loc-imp-5c17c2ba/);
+});
+
+test('retired erotic-massage landings 301 to the card', () => {
+  for (const pathname of [
+    '/kyiv/beauty/erotic_massage',
+    '/kyiv/erotychnyi-masazh',
+    '/kyiv/erotic-massage',
+    '/kyiv/kotsiubynske/beauty/erotic_massage',
+  ]) {
+    const decision = seo.resolveSeoRequest({ pathname, catalog, locations: [salon] });
+    assert.equal(decision.redirect, '/p/loc-imp-5c17c2ba');
+  }
+  const card = seo.resolveSeoRequest({ pathname: '/p/loc-imp-5c17c2ba', catalog, locations: [salon] });
+  assert.equal(card.landing && card.landing.loc, salon.id);
 });
 
 test('the map app keeps the nearby block and hides the discreet sub from ordinary browse', () => {
@@ -175,5 +197,9 @@ test('the map app keeps the nearby block and hides the discreet sub from ordinar
   assert.match(app, /utm_source=card_cta/);
   assert.match(app, /Це ваш салон\? Заберіть картку безкоштовно/);
   assert.match(app, /catalogSubIsDiscreet/);
-  assert.match(app, /beauty\/erotic_massage/);
+  assert.match(app, /catalogItemIsDiscreet/);
+  assert.doesNotMatch(app, /beauty\/erotic_massage/);
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/mapfix-map.css'), 'utf8');
+  assert.match(css, /#sidebar-detail-view\.mode-dive \.profile-more-body/);
+  assert.match(css, /touch-action:\s*pan-y/);
 });

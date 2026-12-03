@@ -2593,11 +2593,34 @@
             #app-shell.showing-location #sidebar-detail-view.mode-dive .detail-scroll-body,
             #sidebar-detail-view.mode-dive .detail-scroll-body {
                 display: flex;
+                flex-direction: column;
                 flex: 1 1 auto;
                 min-height: 0;
                 overflow-x: hidden;
                 overflow-y: auto;
                 overscroll-behavior: contain;
+                touch-action: pan-y;
+            }
+            /* Keep the address/hours box fill the remaining sheet and scroll inside.
+               An earlier mobile rule set .profile-more-body { overflow: visible } and
+               let .profile-more shrink, which clipped the block and stole the swipe. */
+            #app-shell.showing-location #sidebar-detail-view.mode-dive .profile-more,
+            #sidebar-detail-view.mode-dive .profile-more {
+                flex: 1 1 auto;
+                min-height: 0;
+                max-height: none;
+                overflow: hidden;
+            }
+            #app-shell.showing-location #sidebar-detail-view.mode-dive .profile-more-body,
+            #sidebar-detail-view.mode-dive .profile-more-body {
+                flex: 1 1 auto;
+                min-height: 0;
+                max-height: none;
+                overflow-x: hidden;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                -webkit-overflow-scrolling: touch;
+                touch-action: pan-y;
             }
             #sidebar-detail-view.mode-preview .detail-header {
                 overflow-x: hidden;

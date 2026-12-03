@@ -1607,15 +1607,27 @@
                         if (map.doubleClickZoom && map.doubleClickZoom.enabled()) map.doubleClickZoom.disable();
                     }
                 }
+                function isScrollableEl(el) {
+                    if (!el || el.nodeType !== 1) return false;
+                    const style = window.getComputedStyle(el);
+                    const oy = style.overflowY;
+                    if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') return false;
+                    return el.scrollHeight > el.clientHeight + 2;
+                }
                 function pickScroller(target) {
-                    if (target && target.closest) {
-                        const direct = target.closest('.sidebar-content, .detail-scroll-body, #detailHeaderContent');
-                        if (direct && direct.scrollHeight > direct.clientHeight + 2) return direct;
+                    let node = target && target.nodeType === 1 ? target : target && target.parentElement;
+                    while (node && node !== sidebar) {
+                        if (isScrollableEl(node)) return node;
+                        node = node.parentElement;
                     }
                     if (State.selectedLocation) {
+                        const inner = document.querySelector('#sidebar-detail-view.show .profile-more-body');
+                        if (isScrollableEl(inner)) return inner;
                         const body = document.getElementById('detailBodyContent');
-                        if (body && body.scrollHeight > body.clientHeight + 2) return body;
-                        return document.getElementById('detailHeaderContent');
+                        if (isScrollableEl(body)) return body;
+                        const host = document.querySelector('#app-shell.showing-location .sheet-body-host');
+                        if (isScrollableEl(host)) return host;
+                        return body || document.getElementById('detailHeaderContent');
                     }
                     if (sidebarContent && sidebarContent.style.display !== 'none') return sidebarContent;
                     return catalogNav;
@@ -2399,16 +2411,40 @@
             }
 
             function catalogSubIsDiscreet(subData, categoryKey, subcategoryKey) {
-                if (subData && subData.discreet) return true;
-                return `${categoryKey || ''}/${subcategoryKey || ''}` === 'beauty/erotic_massage';
+                return Boolean(subData && subData.discreet);
+            }
+
+            function catalogItemIsDiscreet(item) {
+                if (!item) return false;
+                if (item.discreet) return true;
+                const name = String(item.name || '').trim();
+                return name === 'Еротичний масаж' || name === 'Nuru масаж' || name === 'Body massage';
+            }
+
+            function locationOffersDiscreetService(loc) {
+                const names = [];
+                if (loc && loc.prices && typeof loc.prices === 'object' && !Array.isArray(loc.prices)) {
+                    names.push(...Object.keys(loc.prices));
+                }
+                if (loc && Array.isArray(loc.services)) names.push(...loc.services);
+                if (names.some((name) => catalogItemIsDiscreet({ name }))) return true;
+                const title = String(loc?.title || '');
+                return /еротичн|эротичес|erotic|\bnuru\b|\bнуру\b|body\s*[- ]?massage/i.test(title);
             }
 
             function locationIsDiscreet(loc) {
-                const cat = loc?.cat;
-                if (!cat) return false;
+                if (!loc) return false;
+                if (locationOffersDiscreetService(loc)) return true;
+                const cat = loc.cat;
                 return getLocSubcats(loc).some((sub) =>
                     catalogSubIsDiscreet(window.masterCatalog?.[cat]?.subcats?.[sub], cat, sub)
                 );
+            }
+
+            function searchQueryLooksForDiscreet(query) {
+                const n = normalizeLocationSearch(query);
+                if (!n || n === 'масаж' || n === 'массаж' || n === 'massage') return false;
+                return /еротич|эротич|erotic|nuru|нуру|body\s*massage/.test(n);
             }
 
             function tidyCardTitle(title) {
@@ -2535,18 +2571,12 @@
                 if (State.area && !locationMatchesArea(loc, State.area)) return false;
                 if (State.locationSearchQuery && !locationMatchesSearch(loc)) return false;
                 if (locationIsDiscreet(loc)) {
-                    const onDiscreetSub = Boolean(
-                        State.subcategory &&
-                        locationInSubcategory(loc, State.category, State.subcategory) &&
-                        catalogSubIsDiscreet(
-                            window.masterCatalog?.[State.category]?.subcats?.[State.subcategory],
-                            State.category,
-                            State.subcategory
-                        )
-                    );
-                    const searching = Boolean(State.locationSearchQuery);
-                    const unfiltered = !State.category && !State.subcategory && !State.service;
-                    if (!onDiscreetSub && !searching && !unfiltered) return false;
+                    const searchingDiscreet = Boolean(State.locationSearchQuery) &&
+                        searchQueryLooksForDiscreet(State.locationSearchQuery);
+                    const unfiltered = !State.category && !State.subcategory && !State.service && !State.locationSearchQuery;
+                    const onMassage = State.category === 'beauty' && State.subcategory === 'massage' && !State.service;
+                    const onOwnService = Boolean(State.service) && catalogItemIsDiscreet({ name: State.service });
+                    if (!searchingDiscreet && !unfiltered && !onMassage && !onOwnService) return false;
                 }
                 if (State.category && loc.cat !== State.category) return false;
                 if (
@@ -2689,7 +2719,7 @@
                 const subData = catData.subcats[State.subcategory];
                 navTitle.textContent = subData.name;
                 const items = sortByClicksThenName(
-                    subData.items || [],
+                    (subData.items || []).filter((srv) => !catalogItemIsDiscreet(srv)),
                     (srv) => svcClickKey(State.category, State.subcategory, srv.name),
                     (srv) => srv?.name || ''
                 );
@@ -4240,7 +4270,8 @@
                 const searchable = normalizeLocationSearch([
                     loc.title,
                     loc.address,
-                    getProviderName(loc)
+                    getProviderName(loc),
+                    locationOffersDiscreetService(loc) ? 'Еротичний масаж' : '',
                 ].filter(Boolean).join(' '));
                 return words.every((word) => searchable.includes(word));
             }
@@ -4405,11 +4436,6 @@
                     title: 'Масаж{p} — класичний і лікувальний масаж | Mapfix',
                     description: 'Масаж{p}: класичний і лікувальний масаж. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
                 },
-                'beauty/erotic_massage': {
-                    h1: 'Еротичний масаж{p}',
-                    title: 'Еротичний масаж{p} — nuru, body massage | Mapfix',
-                    description: 'Еротичний масаж{p}: nuru, body massage. Дивіться салони на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
-                },
                 'home/cleaning': {
                     h1: 'Прибирання{p}',
                     title: 'Прибирання{p} — квартири, після ремонту, вікна | Mapfix',
@@ -4570,9 +4596,11 @@
                         /^тип:\s*[a-z0-9_]+(?:\s*,\s*[a-z0-9_]+){0,12}[.!?]?$/i.test(about);
                     if (hasAwkwardCardTitle(loc.title) || hasAwkwardCardTitle(rawTitle)) {
                         const subKey = (Array.isArray(loc.subcats) ? loc.subcats : [])[0] || '';
-                        const service = categoryLabel(
-                            window.masterCatalog?.[loc.cat]?.subcats?.[subKey]?.name || catName || 'Послуга'
-                        );
+                        const service = locationOffersDiscreetService(loc)
+                            ? 'Еротичний масаж'
+                            : categoryLabel(
+                                window.masterCatalog?.[loc.cat]?.subcats?.[subKey]?.name || catName || 'Послуга'
+                            );
                         const street = String(loc.address || '')
                             .split(',')
                             .map((part) => part.replace(/\s+/g, ' ').trim())
@@ -5328,7 +5356,13 @@
                 (window.mockLocations || []).forEach((loc) => {
                     const title = String(loc.title || '').trim();
                     if (!title) return;
-                    if (normalizeLocationSearch(title).includes(q)) {
+                    if (locationIsDiscreet(loc) && !searchQueryLooksForDiscreet(q)) return;
+                    const hay = normalizeLocationSearch([
+                        title,
+                        loc.address,
+                        locationOffersDiscreetService(loc) ? 'Еротичний масаж' : '',
+                    ].filter(Boolean).join(' '));
+                    if (hay.includes(q)) {
                         locs.push({
                             kind: 'location',
                             label: title,

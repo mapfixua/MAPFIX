@@ -125,9 +125,6 @@ const PATH_ALIASES = {
   barbershop: { cat: 'beauty' },
   'salon-krasy': { cat: 'beauty' },
   'remont-tehniky': { cat: 'repair' },
-  'erotychnyi-masazh': { cat: 'beauty', sub: 'erotic_massage' },
-  'erotychnyy-masazh': { cat: 'beauty', sub: 'erotic_massage' },
-  'erotic-massage': { cat: 'beauty', sub: 'erotic_massage' },
 };
 
 const PRIORITY_SUBS = [
@@ -157,8 +154,24 @@ const PRIORITY_SUBS = [
 /** A district listing needs at least this many cards to be indexed and listed in the sitemap. */
 const MIN_AREA_LISTING = 2;
 
-/** Adult services stay on their own landing and card, not on the home page or general collections. */
-const DISCREET_SUBS = new Set(['beauty/erotic_massage']);
+/** Adult services live inside a normal subcategory as hidden items, not as their own landing. */
+const DISCREET_SUBS = new Set();
+const DISCREET_SERVICE_NAMES = new Set(['Еротичний масаж', 'Nuru масаж', 'Body massage']);
+const DISCREET_TITLE_RE = /еротичн|эротичес|erotic|\bnuru\b|\bнуру\b|body\s*[- ]?massage/i;
+
+/** Retired category/sub URLs from PR #56. There is no service-level route, so they 301 to the card. */
+const RETIRED_PATH_REDIRECTS = {
+  '/kyiv/beauty/erotic_massage': '/p/loc-imp-5c17c2ba',
+  '/kyiv/erotychnyi-masazh': '/p/loc-imp-5c17c2ba',
+  '/kyiv/erotychnyy-masazh': '/p/loc-imp-5c17c2ba',
+  '/kyiv/erotic-massage': '/p/loc-imp-5c17c2ba',
+  '/kyiv/kotsiubynske/beauty/erotic_massage': '/p/loc-imp-5c17c2ba',
+};
+
+function retiredPathRedirect(pathname) {
+  const path = normalizePath(pathname);
+  return RETIRED_PATH_REDIRECTS[path] || '';
+}
 
 function discreetSubKey(cat, sub) {
   return `${cat || ''}/${sub || ''}`;
@@ -168,15 +181,62 @@ function isDiscreetSub(cat, sub) {
   return DISCREET_SUBS.has(discreetSubKey(cat, sub));
 }
 
-function locationIsDiscreet(loc) {
+function isDiscreetServiceName(name) {
+  return DISCREET_SERVICE_NAMES.has(String(name || '').trim());
+}
+
+function isDiscreetCatalogItem(item) {
+  return Boolean(item && item.discreet) || isDiscreetServiceName(item && item.name);
+}
+
+function locationServiceNames(loc) {
+  const names = [];
+  const prices = loc && loc.prices && typeof loc.prices === 'object' && !Array.isArray(loc.prices) ? loc.prices : null;
+  if (prices) {
+    for (const key of Object.keys(prices)) {
+      const name = String(key || '').trim();
+      if (name) names.push(name);
+    }
+  }
+  const listed = loc && Array.isArray(loc.services) ? loc.services : [];
+  for (const row of listed) {
+    const name = String(row || '').trim();
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+function discreetServiceLabel(loc, catalog) {
+  for (const name of locationServiceNames(loc)) {
+    if (isDiscreetServiceName(name)) return name;
+  }
   const cat = loc?.cat;
-  if (!cat) return false;
+  for (const sub of Array.isArray(loc?.subcats) ? loc.subcats : []) {
+    const items = catalog?.[cat]?.subcats?.[sub]?.items || [];
+    for (const item of items) {
+      if (isDiscreetCatalogItem(item) && locationServiceNames(loc).includes(String(item.name || '').trim())) {
+        return String(item.name).trim();
+      }
+    }
+  }
+  if (DISCREET_TITLE_RE.test(String(loc?.title || ''))) return 'Еротичний масаж';
+  return '';
+}
+
+function locationIsDiscreet(loc) {
+  if (!loc) return false;
+  if (discreetServiceLabel(loc, null)) return true;
+  const cat = loc.cat;
   return (Array.isArray(loc.subcats) ? loc.subcats : []).some((sub) => isDiscreetSub(cat, sub));
 }
 
 function listingAllowsDiscreet(landing) {
-  if (landing?.loc) return true;
-  return Boolean(landing?.cat && landing?.sub && isDiscreetSub(landing.cat, landing.sub));
+  // Only the card itself may show a discreet service. No separate subcategory landing.
+  return Boolean(landing?.loc);
+}
+
+function cardServiceLabel(loc, catalog) {
+  return discreetServiceLabel(loc, catalog) || tidyCardTitle(businessKind(loc, catalog)) || 'Послуга';
 }
 
 function simpleSubCopy(name, task, keywords) {
@@ -312,11 +372,6 @@ Object.assign(SUB_COPY, {
   'beauty/barber': simpleSubCopy('Барбершоп', 'чоловіча стрижка й борода', 'барбершоп, чоловіча стрижка, барбер'),
   'beauty/hair': simpleSubCopy('Перукарня', 'стрижки, фарбування, укладка', 'перукарня, перукар, стрижка, жіноча стрижка поруч'),
   'beauty/massage': simpleSubCopy('Масаж', 'класичний і лікувальний масаж', 'масаж, масажист поруч'),
-  'beauty/erotic_massage': simpleSubCopy(
-    'Еротичний масаж',
-    'еротичний масаж, nuru, body massage',
-    'еротичний масаж Київ, nuru масаж, body massage, еротичний масаж поруч'
-  ),
   'home/cleaning': simpleSubCopy('Прибирання', 'квартири, після ремонту, вікна', 'прибирання квартири, клінінг'),
   'home/locksmith': simpleSubCopy('Відкриття і заміна замків', 'аварійне відкриття, заміна личинки', 'відкрити замок, заміна замка'),
   'repair/appliances': simpleSubCopy('Ремонт побутової техніки', 'пральна машина, холодильник, плита', 'ремонт пральної машини, ремонт холодильника'),
@@ -652,7 +707,6 @@ const KIND_BY_SUB = {
   hair: 'Перукарня',
   brows: 'Майстер брів і вій',
   massage: 'Масажний кабінет',
-  erotic_massage: 'Еротичний масаж',
   cosmetology: 'Кабінет косметолога',
   makeup: 'Майстер макіяжу',
   depilation: 'Кабінет депіляції',
@@ -1080,7 +1134,7 @@ function hasRealCardReviews(loc) {
 
 /** «Послуга на вул. X, N — телефон, години | Mapfix». Facts appear only when the card has them. */
 function ukrainianCardTitle(loc, catalog) {
-  const service = tidyCardTitle(businessKind(loc, catalog)) || 'Послуга';
+  const service = cardServiceLabel(loc, catalog);
   const street = streetFromAddress(loc?.address);
   const locality = localityLabel(loc);
   let place = '';
@@ -1097,7 +1151,7 @@ function ukrainianCardTitle(loc, catalog) {
 }
 
 function ukrainianCardDescription(loc, catalog) {
-  const service = tidyCardTitle(businessKind(loc, catalog)) || 'Послуга';
+  const service = cardServiceLabel(loc, catalog);
   const where = placeClause(loc);
   const parts = [`${service}${where ? ` ${where}` : ''}.`];
   const hours = hoursSummary(loc);
@@ -3043,6 +3097,8 @@ function resolveSeoRequest({ pathname, query, catalog, locations } = {}) {
     const keep = keepTrackingQuery(query);
     return target + (keep ? `?${keep}` : '');
   };
+  const retired = retiredPathRedirect(path);
+  if (retired) return { redirect: withKeep(retired) };
 
   if (path === '/' || path === '/index.html') {
     if (pageInfo.invalid) return { notFound: true };
@@ -3345,8 +3401,15 @@ module.exports = {
   renderKotsyubynskeNotFound,
   resolveKotsyubynskeSlug,
   DISCREET_SUBS,
+  DISCREET_SERVICE_NAMES,
   isDiscreetSub,
+  isDiscreetServiceName,
+  isDiscreetCatalogItem,
   locationIsDiscreet,
+  discreetServiceLabel,
+  cardServiceLabel,
+  retiredPathRedirect,
+  RETIRED_PATH_REDIRECTS,
   hasAwkwardCardTitle,
   tidyCardTitle,
   ukrainianCardTitle,
