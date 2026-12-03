@@ -16,21 +16,17 @@ const { mergeLocations } = require('../places-import.js');
 const verdict = (loc, ctx) => screenLocation(loc, ctx).verdict;
 const codes = (loc, ctx) => screenLocation(loc, ctx).codes;
 
-test('18+ / intimate wording is blocked (uk, ru, en)', () => {
+test('erotic / adult service names are allowed when the place looks real', () => {
   for (const title of [
     'Erotic massage Kiev salon, nuru , body',
     'Еротичний масаж',
     'Эротический массаж Киев',
-    'Інтим салон',
-    'Секс-шоп Амур',
-    'Escort Kyiv',
-    'Ескорт послуги',
-    'Салон 18+',
     'Тантричний масаж',
-    'Strip club Kyiv',
+    'Relax Studio',
+    'Body massage Kyiv',
   ]) {
-    assert.equal(verdict({ title }), 'block', title);
-    assert.ok(codes({ title }).includes('adult_content'), title);
+    assert.equal(verdict({ title, cat: 'beauty' }), 'ok', title);
+    assert.equal(codes({ title, cat: 'beauty' }).includes('adult_content'), false, title);
   }
 });
 
@@ -60,13 +56,8 @@ test('word boundaries: no false hits on ordinary names', () => {
   assert.equal(verdict({ title: 'Hero Gym', cat: 'sport' }), 'ok');
 });
 
-test('intimate medical wording is only review', () => {
-  assert.equal(verdict({ title: 'Інтимна гігієна: гінекологія' }), 'review');
-});
-
-test('relax / body massage in the name is review, not block', () => {
-  assert.equal(verdict({ title: 'Relax Studio' }), 'review');
-  assert.equal(verdict({ title: 'Body massage Kyiv' }), 'review');
+test('intimate medical wording is not flagged as adult content', () => {
+  assert.equal(verdict({ title: 'Інтимна гігієна: гінекологія', cat: 'medical' }), 'ok');
 });
 
 test('test and demo names', () => {
@@ -167,8 +158,8 @@ test('index can be reused and only/skip restrict the checks', () => {
   const index = buildScreeningIndex(existing);
   assert.equal(verdict({ id: 'q', title: 'Novix', address: 'вулиця Пономарьова, 2' }, { index }), 'block');
   assert.equal(verdict({ title: 'Test QA Biz' }, { skip: ['test_name'] }), 'ok');
-  assert.equal(verdict({ title: 'Test QA Biz', cat: 'auto' }, { only: ['adult_content'] }), 'ok');
-  assert.equal(verdict({ title: 'Erotic massage' }, { only: ['adult_content'] }), 'block');
+  assert.equal(verdict({ title: 'Test QA Biz', cat: 'auto' }, { only: ['gambling_loans'] }), 'ok');
+  assert.equal(verdict({ title: 'Казино Royal' }, { only: ['gambling_loans'] }), 'block');
 });
 
 test('import_candidates rows are understood and input is not mutated', () => {
@@ -210,9 +201,9 @@ const baseCandidate = {
 };
 
 test('candidates: block is rejected with a reason and can never be approved', () => {
-  const screened = applyScreening({ ...baseCandidate, proposed_title: 'Erotic massage nuru' });
+  const screened = applyScreening({ ...baseCandidate, proposed_title: 'Казино Royal' });
   assert.equal(screened.status, 'rejected');
-  assert.match(screened.rejectReason, /^screening_block: adult_content/);
+  assert.match(screened.rejectReason, /^screening_block: gambling_loans/);
   assert.equal(screened.verification.screening.verdict, 'block');
   assert.equal(
     approvable({ status: 'pending', dedup_status: 'new', verification: screened.verification }),
@@ -256,7 +247,7 @@ test('publish: an approved candidate that screening blocks is skipped', () => {
     dedup_status: 'new',
     place_id: 'places/xyz',
     proposed_cat: 'beauty',
-    proposed_title: 'Nuru massage',
+    proposed_title: 'Казино Royal',
     proposed_lat: 50.4,
     proposed_lng: 30.4,
     proposed_phone: '',
@@ -275,7 +266,7 @@ test('publish: an approved candidate that screening blocks is skipped', () => {
 const mk = (id, title, extra = {}) => ({ id, title, lat: 50.4 + Math.random() / 100, lng: 30.4, cat: 'beauty', phone: '', address: '', ...extra });
 
 test('mergeLocations: strict keeps block and review off the map; allowReview adds review only', () => {
-  const incoming = [mk('i1', 'Nuru Erotic'), mk('i2', 'Склад обладнання'), mk('i3', 'Nail Studio')];
+  const incoming = [mk('i1', 'Казино Royal'), mk('i2', 'Склад обладнання'), mk('i3', 'Nail Studio')];
   const strict = mergeLocations([], incoming);
   assert.deepEqual(strict.added, ['i3']);
   assert.deepEqual(strict.skipped.map((s) => [s.id, s.reason]), [

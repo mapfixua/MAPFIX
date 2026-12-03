@@ -5181,7 +5181,7 @@ app.post('/api/provider/locations', requireAuth, rejectClientFromPanel, requireP
     if (loc.providerId !== user.id) {
       return res.status(500).json({ error: 'Помилка прив\'язки локації до користувача' });
     }
-    // Only `block` stops a card (18+, casino/loans, alcohol/tobacco, test names, exact duplicate).
+    // Only `block` stops a card (casino/loans, alcohol/tobacco, test names, closed places, exact duplicate).
     // Admins may create QA cards, so test names are not blocked for them.
     const screened = screenLocation(loc, {
       existing: activeLocations(data.mockLocations),

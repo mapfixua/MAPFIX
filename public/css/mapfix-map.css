@@ -227,6 +227,51 @@
         .seo-about-more { margin: 12px 0 0; font-weight: 700; }
         .seo-about-more a, .seo-about-cta a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 700; }
         .seo-about-cta { margin: 12px 0 0; }
+        .card-nearby {
+            margin: 12px 0 0;
+            padding: 12px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+        }
+        .card-nearby h2, .card-nearby .section-title {
+            margin: 0 0 8px;
+            font-size: 14px;
+            font-weight: 800;
+            line-height: 1.3;
+        }
+        .card-nearby-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+        .card-nearby-links a {
+            display: inline-flex;
+            align-items: center;
+            padding: 5px 10px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: #f8fafc;
+            color: var(--ink);
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .card-nearby-links a:hover, .card-nearby-links a:focus-visible { border-color: var(--ink); }
+        .card-nearby-cta { margin: 10px 0 0; }
+        .card-nearby-btn {
+            display: inline-block;
+            padding: 8px 12px;
+            border-radius: 12px;
+            background: var(--ink);
+            color: #fff;
+            font-size: 13px;
+            font-weight: 700;
+            text-decoration: none;
+        }
         .category-card.active {
             border-color: var(--ink);
             background: #fff;

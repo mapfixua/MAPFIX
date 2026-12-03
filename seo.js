@@ -125,6 +125,9 @@ const PATH_ALIASES = {
   barbershop: { cat: 'beauty' },
   'salon-krasy': { cat: 'beauty' },
   'remont-tehniky': { cat: 'repair' },
+  'erotychnyi-masazh': { cat: 'beauty', sub: 'erotic_massage' },
+  'erotychnyy-masazh': { cat: 'beauty', sub: 'erotic_massage' },
+  'erotic-massage': { cat: 'beauty', sub: 'erotic_massage' },
 };
 
 const PRIORITY_SUBS = [
@@ -153,6 +156,28 @@ const PRIORITY_SUBS = [
 
 /** A district listing needs at least this many cards to be indexed and listed in the sitemap. */
 const MIN_AREA_LISTING = 2;
+
+/** Adult services stay on their own landing and card, not on the home page or general collections. */
+const DISCREET_SUBS = new Set(['beauty/erotic_massage']);
+
+function discreetSubKey(cat, sub) {
+  return `${cat || ''}/${sub || ''}`;
+}
+
+function isDiscreetSub(cat, sub) {
+  return DISCREET_SUBS.has(discreetSubKey(cat, sub));
+}
+
+function locationIsDiscreet(loc) {
+  const cat = loc?.cat;
+  if (!cat) return false;
+  return (Array.isArray(loc.subcats) ? loc.subcats : []).some((sub) => isDiscreetSub(cat, sub));
+}
+
+function listingAllowsDiscreet(landing) {
+  if (landing?.loc) return true;
+  return Boolean(landing?.cat && landing?.sub && isDiscreetSub(landing.cat, landing.sub));
+}
 
 function simpleSubCopy(name, task, keywords) {
   return {
@@ -287,6 +312,11 @@ Object.assign(SUB_COPY, {
   'beauty/barber': simpleSubCopy('Барбершоп', 'чоловіча стрижка й борода', 'барбершоп, чоловіча стрижка, барбер'),
   'beauty/hair': simpleSubCopy('Перукарня', 'стрижки, фарбування, укладка', 'перукарня, перукар, стрижка, жіноча стрижка поруч'),
   'beauty/massage': simpleSubCopy('Масаж', 'класичний і лікувальний масаж', 'масаж, масажист поруч'),
+  'beauty/erotic_massage': simpleSubCopy(
+    'Еротичний масаж',
+    'еротичний масаж, nuru, body massage',
+    'еротичний масаж Київ, nuru масаж, body massage, еротичний масаж поруч'
+  ),
   'home/cleaning': simpleSubCopy('Прибирання', 'квартири, після ремонту, вікна', 'прибирання квартири, клінінг'),
   'home/locksmith': simpleSubCopy('Відкриття і заміна замків', 'аварійне відкриття, заміна личинки', 'відкрити замок, заміна замка'),
   'repair/appliances': simpleSubCopy('Ремонт побутової техніки', 'пральна машина, холодильник, плита', 'ремонт пральної машини, ремонт холодильника'),
@@ -622,6 +652,7 @@ const KIND_BY_SUB = {
   hair: 'Перукарня',
   brows: 'Майстер брів і вій',
   massage: 'Масажний кабінет',
+  erotic_massage: 'Еротичний масаж',
   cosmetology: 'Кабінет косметолога',
   makeup: 'Майстер макіяжу',
   depilation: 'Кабінет депіляції',
@@ -1013,23 +1044,92 @@ function publicCardTextWithCredit(loc, catalog) {
   return url ? `${base} © OpenStreetMap contributors: ${url}` : base;
 }
 
+/** Collapse spaces, including a space before a comma in imported names. */
+function tidyCardTitle(title) {
+  return String(title || '')
+    .replace(/\s+,/g, ',')
+    .replace(/\s+\./g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Latin-heavy or messy punctuation: better to write a Ukrainian snippet than to show the raw name. */
+function hasAwkwardCardTitle(title) {
+  const raw = String(title || '');
+  const s = tidyCardTitle(raw);
+  if (!s) return false;
+  if (/\s+,/.test(raw) || /\s+\./.test(raw)) return true;
+  const letters = s.match(/\p{L}/gu) || [];
+  if (!letters.length) return false;
+  const cyrillic = letters.filter((ch) => /\p{Script=Cyrillic}/u.test(ch)).length;
+  return cyrillic / letters.length < 0.35;
+}
+
+function hasRealCardPhone(loc) {
+  return String(loc?.phone || '').replace(/\D/g, '').length >= 10;
+}
+
+function hasRealCardHours(loc) {
+  if (openingHoursSpecification(loc).length) return true;
+  return /цілодобово|24\s*години|24\s*\/\s*7/i.test(String(loc?.workingHours || ''));
+}
+
+function hasRealCardReviews(loc) {
+  return mapfixReviews(loc).length > 0;
+}
+
+/** «Послуга на вул. X, N — телефон, години | Mapfix». Facts appear only when the card has them. */
+function ukrainianCardTitle(loc, catalog) {
+  const service = tidyCardTitle(businessKind(loc, catalog)) || 'Послуга';
+  const street = streetFromAddress(loc?.address);
+  const locality = localityLabel(loc);
+  let place = '';
+  if (street) place = `на ${street}`;
+  else if (locality === 'Коцюбинське') place = 'у Коцюбинському';
+  else if (locality) place = `у ${locality}`;
+  const bits = [];
+  if (hasRealCardReviews(loc)) bits.push('відгуки');
+  if (hasRealCardPhone(loc)) bits.push('телефон');
+  if (hasRealCardHours(loc)) bits.push('години');
+  const facts = bits.length ? ` — ${bits.join(', ')}` : '';
+  const head = place ? `${service} ${place}` : service;
+  return `${head}${facts} | Mapfix`.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+}
+
+function ukrainianCardDescription(loc, catalog) {
+  const service = tidyCardTitle(businessKind(loc, catalog)) || 'Послуга';
+  const where = placeClause(loc);
+  const parts = [`${service}${where ? ` ${where}` : ''}.`];
+  const hours = hoursSummary(loc);
+  if (hours) parts.push(hours === 'цілодобово' ? 'Працює цілодобово.' : `Працює ${hours}.`);
+  if (hasRealCardPhone(loc)) parts.push('Телефон є на картці, телефонуйте напряму, без комісії.');
+  else parts.push('Дивіться контакти на картці Mapfix і домовляйтесь напряму, без комісії.');
+  return clipMeta(parts.join(' ').replace(/\s+/g, ' ').replace(/\s+\./g, '.').trim(), 160);
+}
+
 /** «Назва: тип, населений пункт | Mapfix». The name is clipped, the type and place never are. */
 function cardTitle(loc, name, catalog) {
+  if (hasAwkwardCardTitle(name) || hasAwkwardCardTitle(loc?.title)) {
+    return ukrainianCardTitle(loc, catalog);
+  }
   const kind = lowerFirstUk(businessKind(loc, catalog));
   const place = localityLabel(loc);
   const suffix = `: ${[kind, place].filter(Boolean).join(', ')} | Mapfix`;
   const room = Math.max(24, 64 - suffix.length);
-  return `${clipMeta(name, room)}${suffix}`;
+  return `${clipMeta(tidyCardTitle(name), room)}${suffix}`;
 }
 
 function seoForLocation(loc, catName, catalog) {
-  const rawTitle = stripHeadingDecor(String(loc?.title || 'Майстер').trim()) || 'Майстер';
+  const rawTitle = tidyCardTitle(stripHeadingDecor(String(loc?.title || 'Майстер').trim())) || 'Майстер';
   const cat = stripHeadingDecor(catName) || 'майстер';
   const url = canonicalUrl({ loc: loc?.id || '' });
+  const awkward = hasAwkwardCardTitle(rawTitle) || hasAwkwardCardTitle(loc?.title);
   return {
     h1: rawTitle,
-    title: cardTitle(loc, rawTitle, catalog),
-    description: clipMeta(publicCardText(loc, catalog), 160),
+    title: awkward ? ukrainianCardTitle(loc, catalog) : cardTitle(loc, rawTitle, catalog),
+    description: awkward
+      ? ukrainianCardDescription(loc, catalog)
+      : clipMeta(publicCardText(loc, catalog), 160),
     keywords: `${clipMeta(rawTitle, 40)}, ${cat}, майстер додому, Київ, Mapfix`,
     url,
     image: siteBaseUrl() + '/icon-512.png',
@@ -1352,7 +1452,7 @@ function jsonLdGraph(seo, landing, data) {
       const node = {
         '@type': 'LocalBusiness',
         '@id': `${base}/p/${encodeURIComponent(loc.id)}#biz`,
-        name: loc.title,
+        name: tidyCardTitle(loc.title) || loc.title,
         url: seo.url,
         address: postalAddressFor(loc, loc.address || undefined),
       };
@@ -1572,6 +1672,7 @@ function areaServiceLinks(areaKey, data) {
       });
     }
     for (const sub of Object.keys(row?.subcats || {})) {
+      if (isDiscreetSub(cat, sub)) continue;
       const count = here.subs.get(`${cat}/${sub}`) || 0;
       if (!ok(count, city.subs.get(`${cat}/${sub}`) || 0)) continue;
       services.push({
@@ -1601,7 +1702,7 @@ function cityServiceLinks(landing, data) {
   const subsOf = (cat) =>
     Object.keys(catalog[cat]?.subcats || {})
       .map((sub) => ({ cat, sub }))
-      .filter((l) => ok({ ...l, area: '' }))
+      .filter((l) => !isDiscreetSub(l.cat, l.sub) && ok({ ...l, area: '' }))
       .map((l) => ({
         href: canonicalPath({ cat: l.cat, sub: l.sub }),
         label: priorityServiceLabel(l.cat, l.sub, '', catalog),
@@ -2489,6 +2590,7 @@ function visibleLocations(locations) {
 
 function locationMatchesListing(loc, landing) {
   if (!loc) return false;
+  if (locationIsDiscreet(loc) && !listingAllowsDiscreet(landing)) return false;
   if (landing.cat && loc.cat !== landing.cat) return false;
   if (landing.sub) {
     const subs = Array.isArray(loc.subcats) ? loc.subcats : [];
@@ -2551,7 +2653,7 @@ function subcatLabel(catalog, cat, subKey) {
 }
 
 function similarLocations(loc, locations, limit) {
-  const rest = visibleLocations(locations).filter((row) => row.id !== loc.id);
+  const rest = visibleLocations(locations).filter((row) => row.id !== loc.id && !locationIsDiscreet(row));
   const lat = Number(loc.lat);
   const lng = Number(loc.lng);
   return rest
@@ -2588,6 +2690,37 @@ function indexableServicePath(loc, subKey, catalog, locations) {
     return canonicalPath({ cat: loc.cat, sub: subKey });
   }
   return '';
+}
+
+function cardClaimRegisterHref(loc) {
+  const id = String(loc?.id || '').trim();
+  const next = id ? `/p/${encodeURIComponent(id)}?claim=1` : '/';
+  const params = new URLSearchParams({
+    role: 'provider',
+    utm_source: 'card_cta',
+    next,
+  });
+  return `/register.html?${params.toString()}`;
+}
+
+const CARD_NEARBY_LINKS = [
+  { href: '/kyiv/beauty/hair', label: 'Перукар' },
+  { href: '/kyiv/beauty/nails', label: 'Манікюр' },
+  { href: '/kyiv/repair', label: 'Ремонт' },
+];
+
+function cardNearbyCtaHtml(loc) {
+  const links = CARD_NEARBY_LINKS.map(
+    (row) => `<li><a href="${escapeHtmlAttr(row.href)}">${escapeHtml(row.label)}</a></li>`
+  ).join('');
+  const claim = loc?.providerId
+    ? ''
+    : `<p class="card-nearby-cta"><a class="card-nearby-btn" href="${escapeHtmlAttr(cardClaimRegisterHref(loc))}">Це ваш салон? Заберіть картку безкоштовно</a></p>`;
+  return `<section class="card-nearby" aria-label="Шукаєте майстра поруч?">
+  <h2>Шукаєте майстра поруч?</h2>
+  <ul class="card-nearby-links">${links}</ul>
+  ${claim}
+</section>`;
 }
 
 function cardCrawlerHtml(seo, loc, catalog, locations) {
@@ -2673,6 +2806,7 @@ function cardCrawlerHtml(seo, loc, catalog, locations) {
   ${scheduleHtml}
   ${reviewHtml}
   ${similarHtml}
+  ${cardNearbyCtaHtml(loc)}
 </section>`;
 }
 
@@ -3210,4 +3344,13 @@ module.exports = {
   renderKotsyubynskeCategory,
   renderKotsyubynskeNotFound,
   resolveKotsyubynskeSlug,
+  DISCREET_SUBS,
+  isDiscreetSub,
+  locationIsDiscreet,
+  hasAwkwardCardTitle,
+  tidyCardTitle,
+  ukrainianCardTitle,
+  ukrainianCardDescription,
+  cardNearbyCtaHtml,
+  cardClaimRegisterHref,
 };
