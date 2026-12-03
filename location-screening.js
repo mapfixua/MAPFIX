@@ -5,6 +5,9 @@
  * place on the map (Places v2 / import_candidates, OSM import, city_gemini,
  * google_maps_url, telegram_ads, Excel, admin, master).
  *
+ * Adult/18+ wording is not a reason to block or review; closed, test, and
+ * duplicate places still are.
+ *
  * screenLocation(input, { existing, index, skip }) -> { verdict, reasons, codes }
  *   verdict: 'ok' | 'review' | 'block'
  *   reasons: [{ code, severity: 'review' | 'block', message, match?, otherId? }]
@@ -44,53 +47,8 @@ function stem(alternatives) {
 // scope: 'title' = only the name; 'text' = name + description (never address)
 
 const CONTENT_RULES = [
-  // 18+ / intimate (block)
-  {
-    code: 'adult_content',
-    severity: 'block',
-    scope: 'text',
-    re: stem('erotic|еротичн|эротичес|эротичн|еротик|эротик|striptease|stripclub|strip club|стриптиз|bdsm|fetish|фетиш|проститут|brothel|порно|porn|мінет|минет|тантр|tantr|lingam|лінгам|вебкам|webcam'),
-    label: 'контент 18+',
-  },
-  {
-    code: 'adult_content',
-    severity: 'block',
-    scope: 'text',
-    re: word('nuru|нуру|sex|секс|sexy|сексі|escort|ескорт\\p{L}*|эскорт\\p{L}*|еро|эро|body to body|body-to-body|b2b massage'),
-    unless: /(?:^|[^\p{L}])ford\s+escort/iu,
-    label: 'контент 18+',
-  },
-  {
-    code: 'adult_content',
-    severity: 'block',
-    scope: 'text',
-    re: /(?<![\p{N}])18\s*\+/u,
-    label: 'позначка 18+',
-  },
-  // «інтим…»: block, but medical wording is only a review
-  {
-    code: 'adult_content',
-    severity: 'block',
-    scope: 'text',
-    re: stem('інтим|интим'),
-    downgradeIf: /інтимн\p{L}*\s+(?:гігієн|косметолог|пластик|гінеколог|відбілюв|епіляц|зон)|интимн\p{L}*\s+(?:гигиен|косметолог|пластик|гинеколог|отбелив|эпиляц|зон)/iu,
-    label: 'інтим',
-  },
-  // weaker adult hints: review
-  {
-    code: 'adult_hint',
-    severity: 'review',
-    scope: 'title',
-    re: stem('relax|релакс|body massage|body-massage|hostess|хостес'),
-    label: 'relax / body massage в назві',
-  },
-  {
-    code: 'adult_hint',
-    severity: 'review',
-    scope: 'title',
-    re: word('ero|night club|nightclub|нічний клуб|ночной клуб|нічні клуби|ніч\\p{L}* клуб'),
-    label: 'нічний клуб / подібне',
-  },
+  // Adult / 18+ wording is allowed when the place is real: demand exists, and
+  // those cards may be in the catalog. Still stop fakes, closed places and duplicates.
   // gambling, pawn shops, micro-loans (block)
   {
     code: 'gambling_loans',
@@ -139,7 +97,7 @@ const CONTENT_RULES = [
   },
 ];
 
-const CONTENT_CODES = ['adult_content', 'adult_hint', 'gambling_loans', 'alcohol_tobacco', 'esoteric', 'not_a_service'];
+const CONTENT_CODES = ['gambling_loans', 'alcohol_tobacco', 'esoteric', 'not_a_service'];
 const ALL_CODES = [
   ...CONTENT_CODES,
   'test_name',

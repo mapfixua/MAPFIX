@@ -2398,6 +2398,61 @@
                 return Array.isArray(loc?.subcats) ? loc.subcats : [];
             }
 
+            function catalogSubIsDiscreet(subData, categoryKey, subcategoryKey) {
+                if (subData && subData.discreet) return true;
+                return `${categoryKey || ''}/${subcategoryKey || ''}` === 'beauty/erotic_massage';
+            }
+
+            function locationIsDiscreet(loc) {
+                const cat = loc?.cat;
+                if (!cat) return false;
+                return getLocSubcats(loc).some((sub) =>
+                    catalogSubIsDiscreet(window.masterCatalog?.[cat]?.subcats?.[sub], cat, sub)
+                );
+            }
+
+            function tidyCardTitle(title) {
+                return String(title || '')
+                    .replace(/\s+,/g, ',')
+                    .replace(/\s+\./g, '.')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+            }
+
+            function hasAwkwardCardTitle(title) {
+                const raw = String(title || '');
+                const text = tidyCardTitle(raw);
+                if (!text) return false;
+                if (/\s+,/.test(raw) || /\s+\./.test(raw)) return true;
+                const letters = text.match(/\p{L}/gu) || [];
+                if (!letters.length) return false;
+                const cyrillic = letters.filter((ch) => /\p{Script=Cyrillic}/u.test(ch)).length;
+                return cyrillic / letters.length < 0.35;
+            }
+
+            function cardClaimRegisterHref(loc) {
+                const id = String(loc?.id || '').trim();
+                const next = id ? '/p/' + encodeURIComponent(id) + '?claim=1' : '/';
+                return '/register.html?role=provider&utm_source=card_cta&next=' + encodeURIComponent(next);
+            }
+
+            function cardNearbyMastersHtml(loc) {
+                const links = [
+                    ['/kyiv/beauty/hair', 'Перукар'],
+                    ['/kyiv/beauty/nails', 'Манікюр'],
+                    ['/kyiv/repair', 'Ремонт'],
+                ].map(([href, label]) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('');
+                const claim = loc?.providerId
+                    ? ''
+                    : `<p class="card-nearby-cta"><a class="card-nearby-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}">Це ваш салон? Заберіть картку безкоштовно</a></p>`;
+                return `<section class="card-nearby" aria-label="Шукаєте майстра поруч?">
+                    <h4 class="section-title">Шукаєте майстра поруч?</h4>
+                    <ul class="card-nearby-links">${links}</ul>
+                    ${claim}
+                </section>`;
+            }
+
+
             function locationInSubcategory(loc, categoryKey, subcategoryKey) {
                 if (!categoryKey || !subcategoryKey) return true;
                 if (getLocSubcats(loc).includes(subcategoryKey)) return true;
@@ -2479,6 +2534,20 @@
             function locationMatchesMapFilter(loc) {
                 if (State.area && !locationMatchesArea(loc, State.area)) return false;
                 if (State.locationSearchQuery && !locationMatchesSearch(loc)) return false;
+                if (locationIsDiscreet(loc)) {
+                    const onDiscreetSub = Boolean(
+                        State.subcategory &&
+                        locationInSubcategory(loc, State.category, State.subcategory) &&
+                        catalogSubIsDiscreet(
+                            window.masterCatalog?.[State.category]?.subcats?.[State.subcategory],
+                            State.category,
+                            State.subcategory
+                        )
+                    );
+                    const searching = Boolean(State.locationSearchQuery);
+                    const unfiltered = !State.category && !State.subcategory && !State.service;
+                    if (!onDiscreetSub && !searching && !unfiltered) return false;
+                }
                 if (State.category && loc.cat !== State.category) return false;
                 if (
                     State.serviceFallback !== 'category' &&
@@ -2591,7 +2660,9 @@
                 if (!State.subcategory) {
                     navTitle.textContent = categoryLabel(catData.name) + cityScopeTitle();
                     const subs = sortByClicksThenName(
-                        Object.entries(catData.subcats || {}),
+                        Object.entries(catData.subcats || {}).filter(
+                            ([subKey, subData]) => !catalogSubIsDiscreet(subData, State.category, subKey)
+                        ),
                         ([subKey]) => subClickKey(State.category, subKey),
                         ([, subData]) => subData?.name || ''
                     );
@@ -3846,6 +3917,7 @@
                                 ${manageLocationBtnHtml(loc)}
                             </div>
                             ${claimBannerHtml}
+                            ${opts.mode === 'preview' ? '' : cardNearbyMastersHtml(loc)}
                         </div>
                         <div class="profile-scroll-hint">Гортайте нижче ↓</div>
                     </div>
@@ -4333,6 +4405,11 @@
                     title: 'Масаж{p} — класичний і лікувальний масаж | Mapfix',
                     description: 'Масаж{p}: класичний і лікувальний масаж. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
                 },
+                'beauty/erotic_massage': {
+                    h1: 'Еротичний масаж{p}',
+                    title: 'Еротичний масаж{p} — nuru, body massage | Mapfix',
+                    description: 'Еротичний масаж{p}: nuru, body massage. Дивіться салони на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
                 'home/cleaning': {
                     h1: 'Прибирання{p}',
                     title: 'Прибирання{p} — квартири, після ремонту, вікна | Mapfix',
@@ -4483,7 +4560,7 @@
                 if (State.selectedLocation) {
                     const loc = State.selectedLocation;
                     const catName = categoryLabel(window.masterCatalog?.[loc.cat]?.name || loc.cat || 'майстер');
-                    const rawTitle = String(loc.title || 'Майстер').replace(/\s+/g, ' ').trim() || 'Майстер';
+                    const rawTitle = tidyCardTitle(loc.title || 'Майстер') || 'Майстер';
                     const shortTitle = rawTitle.slice(0, 58);
                     const about = String(loc.text || '').replace(/\s+/g, ' ').trim();
                     const importStub =
@@ -4491,6 +4568,44 @@
                         /^(?:імпортовано з google (?:maps|places)|імпортовано з openstreetmap|знайдено в openstreetmap|імпортовано з csv)\b/i.test(about) ||
                         /^знайдено на google maps[.!?]?$/i.test(about) ||
                         /^тип:\s*[a-z0-9_]+(?:\s*,\s*[a-z0-9_]+){0,12}[.!?]?$/i.test(about);
+                    if (hasAwkwardCardTitle(loc.title) || hasAwkwardCardTitle(rawTitle)) {
+                        const subKey = (Array.isArray(loc.subcats) ? loc.subcats : [])[0] || '';
+                        const service = categoryLabel(
+                            window.masterCatalog?.[loc.cat]?.subcats?.[subKey]?.name || catName || 'Послуга'
+                        );
+                        const street = String(loc.address || '')
+                            .split(',')
+                            .map((part) => part.replace(/\s+/g, ' ').trim())
+                            .filter(Boolean);
+                        const streetBit = street.length
+                            ? street[0].replace(/^вулиця\s+/i, 'вул. ') + (street[1] && /^\d/.test(street[1]) ? ', ' + street[1] : '')
+                            : '';
+                        const bits = [];
+                        const phoneOk = String(loc.phone || '').replace(/\D/g, '').length >= 10;
+                        const hoursOk = Boolean(loc.workingHours) || Object.keys(loc.schedule || {}).length > 0;
+                        const reviewsOk = Array.isArray(loc.reviews) && loc.reviews.some((rev) => {
+                            const source = String(rev?.source || '').toLowerCase();
+                            return (!source || source === 'mapfix') && Number(rev.rating) > 0 && String(rev.text || '').trim().length >= 3;
+                        });
+                        if (reviewsOk) bits.push('відгуки');
+                        if (phoneOk) bits.push('телефон');
+                        if (hoursOk) bits.push('години');
+                        const place = streetBit ? ' на ' + streetBit : '';
+                        const facts = bits.length ? ' — ' + bits.join(', ') : '';
+                        const description = (service + (streetBit ? ' на ' + streetBit : '') + '. ' +
+                            (phoneOk
+                                ? 'Телефон є на картці, телефонуйте напряму, без комісії.'
+                                : 'Дивіться контакти на картці Mapfix і домовляйтесь напряму, без комісії.'))
+                            .replace(/\s+,/g, ',')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+                        return {
+                            h1: rawTitle,
+                            title: (service + place + facts + ' | Mapfix').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim(),
+                            description: description.length <= 160 ? description : description.slice(0, 159).replace(/\s+\S*$/, '').trim() + '…',
+                            keywords: `${shortTitle}, ${service}, майстер додому, Київ, Mapfix`,
+                        };
+                    }
                     const description = importStub
                         ? `${shortTitle}: ${loc.address || 'Київ'}. Телефон і маршрут на карті Mapfix. Без комісії, напряму до майстра.`
                         : about.length <= 160
@@ -5195,6 +5310,10 @@
                     Object.entries(cat?.subcats || {}).forEach(([subKey, sub]) => {
                         const subName = categoryLabel(sub?.name || subKey);
                         const hay = normalizeLocationSearch([subName, subKey, ...(sub?.tags || [])].join(' '));
+                        if (catalogSubIsDiscreet(sub, catKey, subKey)) {
+                            const specific = normalizeLocationSearch([subName, ...(sub?.tags || [])].join(' '));
+                            if (!specific.includes(q) || q === 'масаж' || q === 'массаж' || q === 'massage') return;
+                        }
                         if (hay.includes(q)) {
                             subs.push({
                                 kind: 'subcategory',

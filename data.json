@@ -177,6 +177,26 @@
             }
           ]
         },
+        "erotic_massage": {
+          "name": "Еротичний масаж",
+          "discreet": true,
+          "tags": [
+            "еротичний масаж",
+            "nuru",
+            "body massage"
+          ],
+          "items": [
+            {
+              "name": "Еротичний масаж"
+            },
+            {
+              "name": "Nuru масаж"
+            },
+            {
+              "name": "Body massage"
+            }
+          ]
+        },
         "cosmetology": {
           "name": "Косметологія",
           "tags": [
