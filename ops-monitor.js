@@ -310,11 +310,35 @@ async function runHourlyDigest() {
   return { ok: result.ok, health, emailed: result.ok, openReports: openReports.length, openTickets: openTickets.length };
 }
 
+
+async function notifyAdminClaimRequest({ request, location, userLogin } = {}) {
+  const to = adminEmail();
+  if (!to) return { ok: false, error: 'no_admin_email' };
+  const title = String(location?.title || request?.locationId || 'картка').slice(0, 80);
+  const subject = `[Mapfix] Заявка на картку · ${title.slice(0, 60)}`;
+  const locId = request?.locationId || location?.id || '';
+  const cardUrl = locId ? `${publicBaseUrl()}/p/${encodeURIComponent(locId)}` : '';
+  const adminUrl = `${publicBaseUrl()}/admin?pane=claims`;
+  const html = `
+    <h2>Заявка на підтвердження картки</h2>
+    <p>Власник просить забрати картку, але номер в акаунті не збігається з телефоном на картці.</p>
+    <p><b>Картка:</b> ${escapeHtml(title)}<br>
+    <b>Посилання:</b> ${cardUrl ? `<a href="${escapeHtml(cardUrl)}">${escapeHtml(cardUrl)}</a>` : '—'}<br>
+    <b>Телефон на картці:</b> ${escapeHtml(location?.phone || '—')}<br>
+    <b>Телефон в акаунті:</b> ${escapeHtml(request?.userPhone || '—')}<br>
+    <b>Хто подав:</b> ${escapeHtml(userLogin || request?.userId || '—')}<br>
+    <b>Статус:</b> ${escapeHtml(request?.statusLabel || 'очікує перевірки')}</p>
+    <p>Адмінка: <a href="${escapeHtml(adminUrl)}">${escapeHtml(adminUrl)}</a></p>
+  `;
+  return sendAppEmail({ to, subject, html });
+}
+
 module.exports = {
   adminEmail,
   analyzeFeedback,
   notifyAdminNewReport,
   notifyAdminNewTicket,
+  notifyAdminClaimRequest,
   runHealthChecks,
   runHourlyDigest,
 };

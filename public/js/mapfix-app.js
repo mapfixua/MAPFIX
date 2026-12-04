@@ -978,7 +978,11 @@
             }
             if (urlParams.get('claim') === '1' && urlLoc) {
                 setTimeout(() => {
-                    document.getElementById('claimPhoneInput')?.focus();
+                    if (State.currentUser && State.currentUser.role !== 'admin') {
+                        window.startCardClaim(urlLoc, null, { fromQuery: true });
+                    } else {
+                        document.getElementById('claimPhoneInput')?.focus();
+                    }
                 }, 700);
             }
             if (urlParams.get('feedback') === '1') {
@@ -2472,19 +2476,44 @@
                 return '/register.html?role=provider&utm_source=card_cta&next=' + encodeURIComponent(next);
             }
 
+            function cardClaimInviteHtml(loc) {
+                if (!loc || loc.providerId) return '';
+                const invite = loc.claimInvite && loc.claimInvite.show !== false ? loc.claimInvite : null;
+                const title = invite?.title || 'Ваш бізнес уже представлений на MapFix';
+                const stats = (invite?.stats || [])
+                    .map((row) => `<p class="card-claim-stat">${escapeHtml(row.text)}</p>`)
+                    .join('');
+                const benefits = (invite?.benefits && invite.benefits.length
+                    ? invite.benefits
+                    : ['Редагувати інформацію й контакти', 'Додавати фото та послуги'])
+                    .map((item) => `<li>${escapeHtml(item)}</li>`)
+                    .join('');
+                const note = invite?.note || 'Без абонплати та комісій за дзвінки';
+                const cta = invite?.cta || 'Забрати картку бізнесу';
+                const sub = invite?.sub || 'Безкоштовно. Реєстрація за номером телефону';
+                return `<div class="card-claim-invite" data-claim-invite="1">
+                    <p class="card-claim-title">${escapeHtml(title)}</p>
+                    ${stats}
+                    <ul class="card-claim-benefits">${benefits}</ul>
+                    <p class="card-claim-note">${escapeHtml(note)}</p>
+                    <p class="card-nearby-cta card-claim-cta">
+                        <a class="card-nearby-btn card-claim-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${escapeHtml(loc.id)}">${escapeHtml(cta)}</a>
+                    </p>
+                    <p class="card-claim-sub">${escapeHtml(sub)}</p>
+                    <p class="card-claim-result" data-claim-result hidden></p>
+                </div>`;
+            }
+
             function cardNearbyMastersHtml(loc) {
                 const links = [
                     ['/kyiv/beauty/hair', 'Перукар'],
                     ['/kyiv/beauty/nails', 'Манікюр'],
                     ['/kyiv/repair', 'Ремонт'],
                 ].map(([href, label]) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('');
-                const claim = loc?.providerId
-                    ? ''
-                    : `<p class="card-nearby-cta"><a class="card-nearby-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}">Це ваш салон? Заберіть картку безкоштовно</a></p>`;
                 return `<section class="card-nearby" aria-label="Шукаєте майстра поруч?">
                     <h4 class="section-title">Шукаєте майстра поруч?</h4>
                     <ul class="card-nearby-links">${links}</ul>
-                    ${claim}
+                    ${cardClaimInviteHtml(loc)}
                 </section>`;
             }
 
@@ -3232,6 +3261,7 @@
                 if (detail.rating != null && Number.isFinite(Number(detail.rating))) loc.rating = Number(detail.rating);
                 if (detail.telegramUsername) loc.telegramUsername = detail.telegramUsername;
                 if (detail.importMeta && typeof detail.importMeta === 'object') loc.importMeta = detail.importMeta;
+                if (detail.claimInvite) loc.claimInvite = detail.claimInvite;
                 loc.detailLoaded = true;
                 return true;
             }
@@ -3774,6 +3804,11 @@
                         location.href = withTrackingQuery(data.registerUrl);
                         return;
                     }
+                    if (data.pendingReview) {
+                        setClaimPhoneError('');
+                        showClaimResult(data.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо', false);
+                        return;
+                    }
                     await loadSession();
                     updateHeaderAuthUI();
                     try {
@@ -3795,6 +3830,105 @@
                     if (btn) btn.disabled = false;
                 }
             };
+
+
+            function showClaimResult(message, isError) {
+                const box = document.querySelector('[data-claim-result]');
+                if (!box) {
+                    if (message) alert(message);
+                    return;
+                }
+                if (!message) {
+                    box.hidden = true;
+                    box.textContent = '';
+                    box.classList.remove('is-error');
+                    return;
+                }
+                box.hidden = false;
+                box.textContent = message;
+                box.classList.toggle('is-error', Boolean(isError));
+            }
+
+            window.startCardClaim = async function(locationId, event, opts = {}) {
+                if (event) {
+                    event.preventDefault?.();
+                    event.stopPropagation?.();
+                }
+                if (!opts.fromQuery) trackLocationClick(locationId, 'claim_cta_click');
+                const u = State.currentUser;
+                if (!u) {
+                    location.href = withTrackingQuery(cardClaimRegisterHref({ id: locationId }));
+                    return;
+                }
+                if (u.role === 'admin') {
+                    if (confirm('Ви в акаунті адміна. Відкрити картку в адмінці, щоб призначити власника?')) {
+                        location.href = '/admin?pane=locations&loc=' + encodeURIComponent(locationId);
+                    }
+                    return;
+                }
+                const btn = document.querySelector('[data-claim-cta][data-location-id="' + locationId + '"]');
+                if (btn) btn.setAttribute('aria-disabled', 'true');
+                showClaimResult('');
+                try {
+                    const res = await fetch('/api/locations/' + encodeURIComponent(locationId) + '/claim-self', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(Object.assign({}, analyticsBody(), { claimAll: true })),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (data.needsRegister && data.registerUrl) {
+                        location.href = withTrackingQuery(data.registerUrl);
+                        return;
+                    }
+                    if (!res.ok) throw new Error(data.error || 'Не вдалося забрати заклад');
+                    if (data.pendingReview) {
+                        showClaimResult(data.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо', false);
+                        try {
+                            const clean = new URL(window.location.href);
+                            clean.searchParams.delete('claim');
+                            window.history.replaceState({}, '', clean.pathname + clean.search);
+                        } catch (_) {}
+                        return;
+                    }
+                    await loadSession();
+                    updateHeaderAuthUI();
+                    try {
+                        const clean = new URL(window.location.href);
+                        clean.searchParams.delete('claim');
+                        window.history.replaceState({}, '', clean.pathname + clean.search);
+                    } catch (_) {}
+                    await refreshMapData();
+                    openMasterDetail(locationId, { mode: 'dive', forceMode: true });
+                    const n = Number(data.claimedCount) || 0;
+                    if (data.alreadyOwned) {
+                        showClaimResult('Цей заклад уже ваш.', false);
+                    } else {
+                        showClaimResult(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.', false);
+                    }
+                } catch (err) {
+                    showClaimResult(err.message || 'Помилка', true);
+                } finally {
+                    if (btn) btn.removeAttribute('aria-disabled');
+                }
+            };
+
+            document.addEventListener('click', (event) => {
+                const link = event.target.closest?.('[data-claim-cta]');
+                if (!link) return;
+                const locationId = link.getAttribute('data-location-id') || State.selectedLocation?.id;
+                if (!locationId) return;
+                if (link.getAttribute('aria-disabled') === 'true') {
+                    event.preventDefault();
+                    return;
+                }
+                if (!State.currentUser) {
+                    trackLocationClick(locationId, 'claim_cta_click');
+                    return;
+                }
+                event.preventDefault();
+                window.startCardClaim(locationId, event);
+            });
 
             window.claimLocationFromMap = function(locationId) {
                 return window.submitClaimByPhone(null, locationId);

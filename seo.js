@@ -1,5 +1,7 @@
 'use strict';
 
+const claimInvite = require('./claim-invite.js');
+
 function siteBaseUrl() {
   return String(process.env.PUBLIC_BASE_URL || 'https://www.mapfix.com.ua').replace(/\/$/, '');
 }
@@ -1622,7 +1624,8 @@ function crawlerHtml(seo, landing, data) {
   const locs = Array.isArray(data?.mockLocations) ? data.mockLocations : [];
   if (landing.loc) {
     const loc = locs.find((row) => row && row.id === landing.loc);
-    return loc ? cardCrawlerHtml(seo, loc, catalog, locs) : '';
+    const invite = loc && (loc.claimInvite || (data?.claimInvites && data.claimInvites[loc.id]));
+    return loc ? cardCrawlerHtml(seo, loc, catalog, locs, invite) : '';
   }
 
   const listing = buildListing(landing, locs);
@@ -2747,14 +2750,7 @@ function indexableServicePath(loc, subKey, catalog, locations) {
 }
 
 function cardClaimRegisterHref(loc) {
-  const id = String(loc?.id || '').trim();
-  const next = id ? `/p/${encodeURIComponent(id)}?claim=1` : '/';
-  const params = new URLSearchParams({
-    role: 'provider',
-    utm_source: 'card_cta',
-    next,
-  });
-  return `/register.html?${params.toString()}`;
+  return claimInvite.cardClaimRegisterHref(loc);
 }
 
 const CARD_NEARBY_LINKS = [
@@ -2763,21 +2759,11 @@ const CARD_NEARBY_LINKS = [
   { href: '/kyiv/repair', label: 'Ремонт' },
 ];
 
-function cardNearbyCtaHtml(loc) {
-  const links = CARD_NEARBY_LINKS.map(
-    (row) => `<li><a href="${escapeHtmlAttr(row.href)}">${escapeHtml(row.label)}</a></li>`
-  ).join('');
-  const claim = loc?.providerId
-    ? ''
-    : `<p class="card-nearby-cta"><a class="card-nearby-btn" href="${escapeHtmlAttr(cardClaimRegisterHref(loc))}">Це ваш салон? Заберіть картку безкоштовно</a></p>`;
-  return `<section class="card-nearby" aria-label="Шукаєте майстра поруч?">
-  <h2>Шукаєте майстра поруч?</h2>
-  <ul class="card-nearby-links">${links}</ul>
-  ${claim}
-</section>`;
+function cardNearbyCtaHtml(loc, invite) {
+  return claimInvite.cardNearbyCtaHtml(loc, invite);
 }
 
-function cardCrawlerHtml(seo, loc, catalog, locations) {
+function cardCrawlerHtml(seo, loc, catalog, locations, invite) {
   const catName = categoryLabelOf(catalog, loc.cat);
   const districtKey = indexableDistrictCategory(loc, locations);
   const catBits = [];
@@ -2860,7 +2846,7 @@ function cardCrawlerHtml(seo, loc, catalog, locations) {
   ${scheduleHtml}
   ${reviewHtml}
   ${similarHtml}
-  ${cardNearbyCtaHtml(loc)}
+  ${cardNearbyCtaHtml(loc, invite)}
 </section>`;
 }
 

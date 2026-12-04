@@ -137,7 +137,8 @@ test('card page has nearby category links and a claim CTA with utm_source=card_c
   assert.match(html, /Манікюр/);
   assert.match(html, /\/kyiv\/repair/);
   assert.match(html, /Ремонт/);
-  assert.match(html, /Це ваш салон\? Заберіть картку безкоштовно/);
+  assert.match(html, /Забрати картку бізнесу/);
+  assert.match(html, /Безкоштовно\. Реєстрація за номером телефону/);
   assert.match(html, /utm_source=card_cta/);
   assert.match(html, /register\.html/);
 });
@@ -195,7 +196,11 @@ test('the map app keeps the nearby block and hides the discreet sub from ordinar
   const app = fs.readFileSync(path.join(__dirname, '../public/js/mapfix-app.js'), 'utf8');
   assert.match(app, /Шукаєте майстра поруч\?/);
   assert.match(app, /utm_source=card_cta/);
-  assert.match(app, /Це ваш салон\? Заберіть картку безкоштовно/);
+  assert.match(app, /Забрати картку бізнесу/);
+  assert.match(app, /data-claim-cta/);
+  assert.match(app, /claim-self/);
+  assert.match(app, /Заявку надіслано, ми зателефонуємо на номер з картки/);
+  assert.doesNotMatch(app, /Це ваш салон\? Заберіть картку безкоштовно/);
   assert.match(app, /catalogSubIsDiscreet/);
   assert.match(app, /catalogItemIsDiscreet/);
   assert.doesNotMatch(app, /beauty\/erotic_massage/);

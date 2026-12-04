@@ -1012,6 +1012,7 @@
           <button type="button" data-admin-nav="users">Користувачі <span class="nav-count" id="navCountUsers">0</span></button>
           <button type="button" data-admin-nav="support">Підтримка <span class="nav-count" id="navCountSupport">0</span></button>
           <button type="button" data-admin-nav="reports">Скарги <span class="nav-count" id="navCountReports">0</span></button>
+          <button type="button" data-admin-nav="claims">Заявки на картки <span class="nav-count" id="navCountClaims">0</span></button>
           <button type="button" data-admin-nav="billing">Підписки <span class="nav-count" id="navCountBilling">0</span></button>
           <button type="button" data-admin-nav="providers">Провайдери <span class="nav-count" id="navCountProviders">0</span></button>
           <button type="button" data-admin-nav="locations">Локації <span class="nav-count" id="navCountLocations">0</span></button>
@@ -1100,6 +1101,9 @@
             <h3 style="font-size:1rem;margin:0 0 8px">Попит за обраний період</h3>
             <div class="stat-grid" id="analyticsDemandStats" style="margin-bottom:8px"></div>
             <div class="analytics-funnel" id="analyticsFunnel"></div>
+            <h3 style="margin:18px 0 8px">Воронка заклеймлення карток</h3>
+            <p class="field-hint" style="margin-top:0">Перегляди ще незабраних карток, кліки «Забрати картку бізнесу», реєстрації з картки, заявки та успішні заклеймлення. Між кроками показано відсіювання.</p>
+            <div id="analyticsClaimFunnel"><p class="list-item-meta">—</p></div>
 
             <h3 style="font-size:1rem;margin:0 0 8px">Ключові метрики по днях</h3>
             <p class="field-hint" style="margin-top:0" id="analyticsChartsHint">
@@ -1200,6 +1204,22 @@
             <div id="supportDetailView" class="hidden"></div>
           </div>
 
+          <div id="adminPaneClaims" class="admin-pane card">
+            <h2>Заявки на підтвердження карток</h2>
+            <p class="field-hint">Коли номер в акаунті не збігається з телефоном на картці, заявка чекає дзвінка на номер із картки. Після підтвердження картка переходить до заявника вручну.</p>
+            <div class="analytics-filters" style="margin-bottom:12px">
+              <label>Статус
+                <select id="claimRequestStatusFilter">
+                  <option value="">Усі</option>
+                  <option value="pending_review">очікує перевірки</option>
+                  <option value="approved">підтверджено</option>
+                  <option value="rejected">відхилено</option>
+                </select>
+              </label>
+              <button type="button" class="btn-secondary" style="width:auto" id="claimRequestRefreshBtn">Оновити</button>
+            </div>
+            <div id="adminClaimRequestsList"><p class="list-item-meta">Завантаження…</p></div>
+          </div>
           <div id="adminPaneReports" class="admin-pane card">
             <h2>Скарги та помилки сайту</h2>
             <p class="field-hint">Скарги на заклади з карти та повідомлення «Повідомити про помилку» з головної.</p>
@@ -2325,6 +2345,7 @@
       if (name === 'reports') loadAdminReports();
       if (name === 'billing') loadAdminBilling();
       if (name === 'analytics') loadAdminAnalytics();
+      if (name === 'claims') loadAdminClaimRequests();
       if (name === 'import') {
         setTimeout(() => initRegionImportMap(), 50);
       }
@@ -2748,6 +2769,7 @@
             .map(([label, value], i) => `${i ? '<span>→</span>' : ''}<span>${esc(label)} <b>${esc(String(value))}</b></span>`)
             .join('');
         }
+        renderClaimFunnel(data.claimFunnel);
 
         if (platformEl) {
           platformEl.innerHTML = [
@@ -3123,6 +3145,101 @@
         }
       }
     });
+
+
+    function renderClaimFunnel(payload) {
+      const root = document.getElementById('analyticsClaimFunnel');
+      if (!root) return;
+      if (!payload || !payload.funnel) {
+        root.innerHTML = '<p class="list-item-meta">Немає даних воронки заклеймлення</p>';
+        return;
+      }
+      if (payload.available === false) {
+        root.innerHTML = '<p class="list-item-meta">Воронка буде доступна після міграції аналітики та перших подій.</p>';
+        return;
+      }
+      const funnel = payload.funnel;
+      const steps = (funnel.steps || [])
+        .map((step, i) => {
+          const drop = i === 0 || step.dropOff == null
+            ? ''
+            : `<div class="list-item-meta">Відсіювання: ${esc(String(step.dropOff))} (${esc(String(step.dropOffRate ?? '—'))}%). Конверсія з попереднього кроку: ${esc(String(step.conversionFromPrev ?? '—'))}%</div>`;
+          return `<div class="list-item" style="margin-bottom:8px">
+            <div class="list-item-title">${esc(step.label)} · ${esc(String(step.count))}</div>
+            ${drop}
+          </div>`;
+        })
+        .join('');
+      const share = `Заклеймлено ${esc(String(funnel.claimed || 0))} з ${esc(String(funnel.total || 0))} карток (${esc(String(funnel.claimedShare || 0))}%). Ще без власника: ${esc(String(funnel.unclaimed || 0))}.`;
+      const conv = [
+        funnel.viewConversion != null ? `Від перегляду до заклеймлення: ${funnel.viewConversion}%` : '',
+        funnel.ctaConversion != null ? `Від кліку «Забрати картку» до заклеймлення: ${funnel.ctaConversion}%` : '',
+      ].filter(Boolean).join(' · ');
+      root.innerHTML = `<p class="field-hint">${share}${conv ? ' ' + esc(conv) : ''}</p>${steps}`;
+    }
+
+    async function loadAdminClaimRequests() {
+      const listEl = document.getElementById('adminClaimRequestsList');
+      if (!listEl) return;
+      listEl.innerHTML = '<p class="list-item-meta">Завантаження…</p>';
+      const status = document.getElementById('claimRequestStatusFilter')?.value || '';
+      try {
+        const data = await apiFetch('/api/admin/claim-requests' + (status ? ('?status=' + encodeURIComponent(status)) : ''));
+        const countEl = document.getElementById('navCountClaims');
+        if (countEl) countEl.textContent = String(data.pendingCount || 0);
+        const requests = data.requests || [];
+        if (!requests.length) {
+          listEl.innerHTML = '<p class="list-item-meta">Заявок ще немає</p>';
+          return;
+        }
+        listEl.innerHTML = requests
+          .map((r) => {
+            const pending = r.status === 'pending_review';
+            const cardLink = r.locationUrl
+              ? `<a href="${esc(r.locationUrl)}" target="_blank" rel="noopener">${esc(r.locationTitle || r.locationId || 'Картка')}</a>`
+              : esc(r.locationTitle || r.locationId || 'Картка');
+            const actions = pending
+              ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+                  <input type="text" data-claim-note="${esc(r.id)}" placeholder="Нотатка адміністратора" value="${esc(r.adminNote || '')}" style="min-width:220px;flex:1">
+                  <button type="button" class="btn-secondary" style="width:auto" data-claim-approve="${esc(r.id)}">Підтвердити</button>
+                  <button type="button" class="btn-secondary" style="width:auto" data-claim-reject="${esc(r.id)}">Відхилити</button>
+                </div>`
+              : `<div class="list-item-meta" style="margin-top:8px">Нотатка адміністратора: ${esc(r.adminNote || '—')}</div>`;
+            return `<div class="list-item" style="margin-bottom:10px">
+              <div class="list-item-title">${cardLink} · ${esc(r.statusLabel || r.status)}</div>
+              <div class="list-item-meta">Телефон на картці: ${esc(r.locationPhone || '—')} · телефон в акаунті: ${esc(r.userPhone || '—')}</div>
+              <div class="list-item-meta">Заявник: ${esc(r.userLogin || r.userId || '—')} · дата: ${esc(formatSupportDate(r.createdAt) || r.createdAt || '—')}</div>
+              ${r.note ? `<div class="list-item-meta" style="margin-top:4px">Коментар заявника: ${esc(r.note)}</div>` : ''}
+              ${actions}
+            </div>`;
+          })
+          .join('');
+        const review = async (id, status) => {
+          const note = listEl.querySelector(`[data-claim-note="${id}"]`)?.value || '';
+          await fetch('/api/admin/claim-requests/' + encodeURIComponent(id) + '/review', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ status, adminNote: note }),
+          }).then(async (res) => {
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.error || 'Не вдалося оновити заявку');
+          });
+          await loadAdminClaimRequests();
+        };
+        listEl.querySelectorAll('[data-claim-approve]').forEach((btn) => {
+          btn.onclick = () => review(btn.dataset.claimApprove, 'approved').catch((err) => alert(err.message));
+        });
+        listEl.querySelectorAll('[data-claim-reject]').forEach((btn) => {
+          btn.onclick = () => review(btn.dataset.claimReject, 'rejected').catch((err) => alert(err.message));
+        });
+      } catch (err) {
+        listEl.innerHTML = `<p class="list-item-meta" style="color:#b91c1c">${esc(err.message)}</p>`;
+      }
+    }
+
+    document.getElementById('claimRequestRefreshBtn')?.addEventListener('click', () => loadAdminClaimRequests());
+    document.getElementById('claimRequestStatusFilter')?.addEventListener('change', () => loadAdminClaimRequests());
 
     async function loadAdminReports() {
       const listEl = document.getElementById('adminReportsList');
@@ -5406,6 +5523,8 @@
       if (supportCountEl) supportCountEl.textContent = String(data.supportOpenCount || 0);
       const reportsCountEl = document.getElementById('navCountReports');
       if (reportsCountEl) reportsCountEl.textContent = String(data.reportsOpenCount || 0);
+      const claimsCountEl = document.getElementById('navCountClaims');
+      if (claimsCountEl) claimsCountEl.textContent = String(data.claimRequestsPendingCount || 0);
 
       document.getElementById('overviewStats').innerHTML = [
         ['Користувачі', data.usersTotal || usersCount],
@@ -5418,6 +5537,7 @@
         ['Замовлення', data.ordersTotal || 0],
         ['Підтримка (відкриті)', data.supportOpenCount || 0],
         ['Скарги (відкриті)', data.reportsOpenCount || 0],
+        ['Заявки на картки', data.claimRequestsPendingCount || 0],
       ]
         .map(
           ([label, value]) =>
