@@ -3175,7 +3175,13 @@
         funnel.viewConversion != null ? `Від перегляду до заклеймлення: ${funnel.viewConversion}%` : '',
         funnel.ctaConversion != null ? `Від кліку «Забрати картку» до заклеймлення: ${funnel.ctaConversion}%` : '',
       ].filter(Boolean).join(' · ');
-      root.innerHTML = `<p class="field-hint">${share}${conv ? ' ' + esc(conv) : ''}</p>${steps}`;
+      const tg = (funnel.telegramSteps || [])
+        .map((step) => `<div class="list-item" style="margin-bottom:8px">
+            <div class="list-item-title">${esc(step.label)} · ${esc(String(step.count))}</div>
+          </div>`)
+        .join('');
+      const tgHead = tg ? '<p class="field-hint" style="margin-top:12px">Окремий шлях: Telegram-контакт</p>' : '';
+      root.innerHTML = `<p class="field-hint">${share}${conv ? ' ' + esc(conv) : ''}</p>${steps}${tgHead}${tg}`;
     }
 
     async function loadAdminClaimRequests() {

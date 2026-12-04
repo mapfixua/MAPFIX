@@ -7,6 +7,7 @@ const {
 } = require('./telegram-auth.js');
 const { supabaseClient, USERS_TABLE } = require('./supabaseClient.js');
 const { ingestGroupMessage } = require('./telegram-ads-import.js');
+const { handleBotStart, handleBotContact } = require('./claim-telegram-apply.js');
 
 const WEBHOOK_PATH = '/api/telegram/webhook';
 
@@ -67,6 +68,9 @@ function buildBot() {
     const telegramId = ctx.from?.id;
     const linkToken = extractLinkToken(ctx);
     const username = getBotUsername();
+    if (await handleBotStart(ctx)) {
+      return;
+    }
 
     console.log('[telegram] /start', {
       chat_id: chatId,
@@ -153,7 +157,13 @@ function buildBot() {
     );
   });
 
+  bot.on('contact', async (ctx, next) => {
+    if (await handleBotContact(ctx)) return;
+    return next();
+  });
+
   bot.on('message', async (ctx, next) => {
+    if (ctx.message?.contact && (await handleBotContact(ctx))) return;
     const chatType = ctx.chat?.type;
     if (chatType === 'group' || chatType === 'supergroup') {
       try {

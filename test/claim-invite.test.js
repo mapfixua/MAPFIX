@@ -124,6 +124,9 @@ test('funnelFromCounts lists every step and drop-off', () => {
   assert.equal(funnel.claimedShare, 4.9);
   assert.equal(funnel.ctaConversion, 25);
   assert.equal(funnel.viewConversion, 5);
+  assert.equal(funnel.steps.length, 6);
+  assert.equal(funnel.telegramSteps.length, 2);
+  assert.equal(funnel.telegramSteps[0].count, 0);
 });
 
 test('invite stats cache returns real counts and never invents data when the source fails', async () => {

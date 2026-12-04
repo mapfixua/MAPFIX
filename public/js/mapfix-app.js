@@ -2491,14 +2491,18 @@
                 const note = invite?.note || 'Без абонплати та комісій за дзвінки';
                 const cta = invite?.cta || 'Забрати картку бізнесу';
                 const sub = invite?.sub || 'Безкоштовно. Реєстрація за номером телефону';
+                const tgAction = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
                 return `<div class="card-claim-invite" data-claim-invite="1">
                     <p class="card-claim-title">${escapeHtml(title)}</p>
                     ${stats}
                     <ul class="card-claim-benefits">${benefits}</ul>
                     <p class="card-claim-note">${escapeHtml(note)}</p>
-                    <p class="card-nearby-cta card-claim-cta">
+                    <div class="card-nearby-cta card-claim-cta">
                         <a class="card-nearby-btn card-claim-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${escapeHtml(loc.id)}">${escapeHtml(cta)}</a>
-                    </p>
+                        <form class="card-claim-tg-form" method="post" action="${escapeHtml(tgAction)}">
+                            <button type="submit" class="card-nearby-btn card-claim-btn-tg" data-claim-tg="1" data-location-id="${escapeHtml(loc.id)}">Забрати через Telegram</button>
+                        </form>
+                    </div>
                     <p class="card-claim-sub">${escapeHtml(sub)}</p>
                     <div class="claim-otp-box" hidden>
                         <p class="claim-otp-hint"></p>
