@@ -165,6 +165,22 @@ function claimCtaControlsHtml(loc, invite) {
   <p class="card-claim-sub">${sub}</p>`;
 }
 
+function claimDesktopDockHtml(loc) {
+  if (!loc || loc.providerId) return '';
+  const href = escapeHtmlAttr(cardClaimRegisterHref(loc));
+  const id = escapeHtmlAttr(String(loc?.id || ''));
+  const action = escapeHtmlAttr(`/api/locations/${encodeURIComponent(String(loc?.id || ''))}/claim-telegram`);
+  return `<div class="card-claim-dock-inner">
+    <p class="card-claim-dock-label">Це ваш бізнес?</p>
+    <div class="card-claim-dock-actions">
+      <a class="card-nearby-btn card-claim-btn card-claim-dock-btn" href="${href}" data-claim-cta="1" data-location-id="${id}">Забрати картку</a>
+      <form class="card-claim-tg-form card-claim-dock-tg" method="post" action="${action}">
+        <button type="submit" class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" data-claim-tg="1" data-location-id="${id}">Через Telegram</button>
+      </form>
+    </div>
+  </div>`;
+}
+
 function claimInviteBlockHtml(loc, invite) {
   if (!invite || !invite.show || loc?.providerId) return '';
   const stats = (invite.stats || [])
@@ -315,6 +331,7 @@ module.exports = {
   cardClaimRegisterHref,
   locationIdFromClaimNext,
   buildClaimInvite,
+  claimDesktopDockHtml,
   claimInviteBlockHtml,
   claimCtaControlsHtml,
   claimTelegramCtaHtml,

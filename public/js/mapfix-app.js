@@ -2513,6 +2513,38 @@
                 </div>`;
             }
 
+            function cardClaimDockHtml(loc) {
+                if (!loc || loc.providerId) return '';
+                const id = escapeHtml(loc.id);
+                const tgAction = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
+                return `<div class="card-claim-dock-inner">
+                    <p class="card-claim-dock-label">Це ваш бізнес?</p>
+                    <div class="card-claim-dock-actions">
+                        <a class="card-nearby-btn card-claim-btn card-claim-dock-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${id}">Забрати картку</a>
+                        <form class="card-claim-tg-form card-claim-dock-tg" method="post" action="${escapeHtml(tgAction)}">
+                            <button type="submit" class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" data-claim-tg="1" data-location-id="${id}">Через Telegram</button>
+                        </form>
+                    </div>
+                </div>`;
+            }
+
+            function syncClaimDock(loc, mode) {
+                let dock = document.getElementById('detailClaimDock');
+                if (!dock) {
+                    const body = document.getElementById('detailBodyContent');
+                    const host = body && body.parentElement;
+                    if (!host) return;
+                    dock = document.createElement('div');
+                    dock.id = 'detailClaimDock';
+                    dock.className = 'card-claim-dock';
+                    dock.hidden = true;
+                    host.insertBefore(dock, body);
+                }
+                const html = mode === 'preview' ? '' : cardClaimDockHtml(loc);
+                dock.innerHTML = html;
+                dock.hidden = !html;
+            }
+
             function cardNearbyMastersHtml(loc) {
                 const links = [
                     ['/kyiv/beauty/hair', 'Перукар'],
@@ -3969,8 +4001,8 @@
                     }
                     return;
                 }
-                const btn = document.querySelector('[data-claim-cta][data-location-id="' + locationId + '"]');
-                if (btn) btn.setAttribute('aria-disabled', 'true');
+                const btns = document.querySelectorAll('[data-claim-cta][data-location-id="' + locationId + '"]');
+                btns.forEach((btn) => btn.setAttribute('aria-disabled', 'true'));
                 showClaimResult('');
                 try {
                     const res = await fetch('/api/locations/' + encodeURIComponent(locationId) + '/claim-self', {
@@ -4001,7 +4033,7 @@
                 } catch (err) {
                     showClaimResult(err.message || 'Помилка', true);
                 } finally {
-                    if (btn) btn.removeAttribute('aria-disabled');
+                    btns.forEach((btn) => btn.removeAttribute('aria-disabled'));
                 }
             };
 
@@ -4056,6 +4088,7 @@
                 const orderBar = document.getElementById('detailOrderBar');
                 const priceEntries = Object.entries(loc.prices || {});
                 const claimBannerHtml = opts.claimBannerHtml || '';
+                syncClaimDock(loc, opts.mode);
                 const selectedService = defaultOrderServiceName(loc);
 
                 let scheduleRowsHtml = '';
