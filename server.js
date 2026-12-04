@@ -147,7 +147,7 @@ const analyticsRollups = require('./analytics-rollups.js');
 const analyticsEvents = require('./analytics-events.js');
 const claimInvite = require('./claim-invite.js');
 const claimRequests = require('./claim-requests.js');
-const { decideClaimAction } = require('./claim-flow.js');
+const { decideClaimAction, assessPhoneShare, phoneShareNote } = require('./claim-flow.js');
 
 const inviteStats = claimInvite.createInviteStats({
   countLocationEvents: (locationId) => analyticsEvents.countLocationEvents(locationId),
@@ -868,18 +868,77 @@ async function openClaimReviewRequest(req, { loc, user, userPhone, note }) {
   return created;
 }
 
+
+function reviewNoteForReason(reason, share, extra) {
+  const bits = [];
+  if (reason === 'shared_phone') bits.push(phoneShareNote(share));
+  if (reason === 'unverified_public_number') {
+    bits.push('Введено публічний номер з картки. Телефон в акаунті ще не підтверджено.');
+  }
+  if (reason === 'account_mismatch') {
+    bits.push('Телефон акаунта не збігається з номером на картці.');
+  }
+  if (reason === 'register') {
+    bits.push('Заявку створено після реєстрації. Потрібен дзвінок на номер з картки.');
+  }
+  if (reason === 'otp_unavailable') {
+    bits.push('Код у Telegram надіслати не вдалося.');
+  }
+  if (extra) bits.push(String(extra).trim());
+  return bits.filter(Boolean).join(' ');
+}
+
+async function trySendClaimOtp(phone, currentUserId) {
+  const otpResult = await otpAuth.requestOtp(phone, JWT_SECRET);
+  if (!otpResult.ok) return otpResult;
+  if (otpResult.user?.id && currentUserId && otpResult.user.id !== currentUserId) {
+    await otpAuth.cancelOtpById(otpResult.otpId);
+    return { ok: false, error: 'phone_on_other_account' };
+  }
+  const sendResult = await sendOtpToTelegram(otpResult.phone || phone, otpResult.code);
+  if (!sendResult.ok) {
+    await otpAuth.cancelOtpById(otpResult.otpId);
+    return { ok: false, error: sendResult.error || 'send_failed' };
+  }
+  return { ok: true, expiresAt: otpResult.expiresAt, phone: otpResult.phone };
+}
+
+async function reviewInsteadOfClaim(req, { loc, user, userPhone, reason, share, extraNote }) {
+  await logClaimFunnel(req, 'claim_submitted', loc.id, user);
+  const created = await openClaimReviewRequest(req, {
+    loc,
+    user,
+    userPhone,
+    note: reviewNoteForReason(reason, share, extraNote),
+  });
+  if (!created.ok) return { status: created.status || 500, body: { error: created.error } };
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      pendingReview: true,
+      alreadyPending: Boolean(created.alreadyPending),
+      reason: reason || null,
+      message: claimRequests.pendingReviewMessage(),
+      request: created.request,
+    },
+  };
+}
+
 async function handleOwnerClaim(req, { locationId, user, submittedPhone, mode, claimAll = true, note } = {}) {
   const data = await readData();
   const loc = findLocation(data, locationId);
   if (!loc || isLocationTrashed(loc)) {
     return { status: 404, body: { error: 'Локацію не знайдено' } };
   }
+  const phoneShare = assessPhoneShare(activeLocations(data.mockLocations), loc.phone, phonesMatch);
   const decided = decideClaimAction({
     location: loc,
     user,
     submittedPhone,
     phonesMatch,
     mode: mode || 'self',
+    phoneShare,
   });
   if (decided.action === 'admin') {
     return {
@@ -907,7 +966,7 @@ async function handleOwnerClaim(req, { locationId, user, submittedPhone, mode, c
         needsRegister: true,
         registerUrl: claimInvite.cardClaimRegisterHref({ id: locationId }),
         loginUrl: '/login.html?next=' + encodeURIComponent(claimReturnPath(locationId)),
-        message: 'Створіть акаунт майстра — заклад стане вашим, якщо номер збігається з карткою.',
+        message: 'Створіть акаунт майстра. Після цього ми підтвердимо картку дзвінком на номер з картки або кодом у Telegram.',
       },
     };
   }
@@ -917,69 +976,48 @@ async function handleOwnerClaim(req, { locationId, user, submittedPhone, mode, c
     return { status: 403, body: { error: decided.message } };
   }
   if (decided.action === 'request_review') {
-    await logClaimFunnel(req, 'claim_submitted', locationId, user);
-    const created = await openClaimReviewRequest(req, {
+    return reviewInsteadOfClaim(req, {
       loc,
       user,
       userPhone: decided.phone || user.phone || submittedPhone,
-      note,
+      reason: decided.reason,
+      share: decided.share || phoneShare,
+      extraNote: note,
     });
-    if (!created.ok) {
-      return { status: created.status || 500, body: { error: created.error } };
-    }
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        pendingReview: true,
-        alreadyPending: Boolean(created.alreadyPending),
-        message: claimRequests.pendingReviewMessage(),
-        request: created.request,
-      },
-    };
   }
-  if (decided.action === 'claim') {
-    await logClaimFunnel(req, 'claim_submitted', locationId, user);
-    const result = await claimMatchingLocations(user.id, decided.phone, { locationId, claimAll });
-    if (!result.ok) {
-      if (result.status === 403 || /не збігається/i.test(String(result.error || ''))) {
-        await logClaimFunnel(req, 'claim_submitted', locationId, user);
-        const created = await openClaimReviewRequest(req, {
-          loc,
-          user,
-          userPhone: decided.phone || user.phone,
-          note,
-        });
-        if (created.ok) {
-          return {
-            status: 200,
-            body: {
-              ok: true,
-              pendingReview: true,
-              message: claimRequests.pendingReviewMessage(),
-              request: created.request,
-            },
-          };
-        }
-      }
-      return { status: result.status || 400, body: { error: result.error } };
+  if (decided.action === 'needs_otp') {
+    const otp = await trySendClaimOtp(decided.phone, user.id);
+    if (otp.ok) {
+      await logClaimFunnel(req, 'claim_submitted', locationId, user);
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          needsOtp: true,
+          phone: decided.phone,
+          expiresAt: otp.expiresAt,
+          message: 'Код надіслано в Telegram. Введіть його, щоб забрати заклад.',
+        },
+      };
     }
-    if (!result.alreadyOwned) {
-      for (const claimedLoc of result.claimed || []) {
-        await logClaimStage(req, claimedLoc.id, 'success');
-        await logClaimFunnel(req, 'claim_success', claimedLoc.id, user);
-      }
+    if (otp.error === 'too_many_requests') {
+      return {
+        status: 400,
+        body: {
+          error: 'Зачекайте хвилину перед повторним запитом коду',
+          code: 'too_many_requests',
+          needsOtp: true,
+        },
+      };
     }
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        claimedCount: (result.claimed || []).length,
-        alreadyOwned: Boolean(result.alreadyOwned),
-        locations: (result.claimed || []).map(publicClaimPreview),
-        role: user.role,
-      },
-    };
+    return reviewInsteadOfClaim(req, {
+      loc,
+      user,
+      userPhone: decided.phone || user.phone,
+      reason: 'otp_unavailable',
+      share: phoneShare,
+      extraNote: note,
+    });
   }
   return { status: 400, body: { error: 'Не вдалося опрацювати запит' } };
 }
@@ -1400,7 +1438,7 @@ async function logClaimStage(req, locationId, stage) {
   await analyticsEvents.logEvent(req, {
     type: 'claim',
     locationId,
-    meta: { stage },
+    meta: stage === 'mismatch' ? { stage: 'mismatch' } : { stage: 'success' },
     ...attributionArgs(req),
   });
 }
@@ -1540,28 +1578,7 @@ app.post('/api/register', async (req, res) => {
 
     let claimedOnRegister = [];
     let pendingClaim = null;
-    if (role === 'provider' && normalizedPhone) {
-      try {
-        const claimed = await claimMatchingLocations(newUser.id, normalizedPhone, {
-          locationId: claimLocationId || null,
-          claimAll: true,
-        });
-        if (claimed.ok && !claimed.alreadyOwned) claimedOnRegister = claimed.claimed || [];
-      } catch (claimErr) {
-        console.warn('[register] auto-claim skip:', claimErr.message);
-      }
-    }
-    for (const loc of claimedOnRegister) {
-      await analyticsEvents.logEvent(req, {
-        type: 'claim',
-        locationId: loc.id,
-        user: newUser,
-        meta: { stage: 'success' },
-        ...attributionArgs(req),
-      });
-      await logClaimFunnel(req, 'claim_success', loc.id, newUser);
-    }
-    if (claimLocationId && !claimedOnRegister.some((loc) => loc.id === claimLocationId)) {
+    if (claimLocationId) {
       const fresh = await readData();
       const target = findLocation(fresh, claimLocationId);
       if (target && !isLocationTrashed(target) && !target.providerId) {
@@ -1570,6 +1587,7 @@ app.post('/api/register', async (req, res) => {
           loc: target,
           user: newUser,
           userPhone: normalizedPhone,
+          note: reviewNoteForReason('register'),
         });
         if (created.ok) pendingClaim = created.request;
       }
@@ -5211,11 +5229,6 @@ app.post('/api/locations/:id/claim-by-phone', claimRateLimit, async (req, res) =
       } else {
         user = fullUser;
       }
-      if (phonesMatch(submittedPhone, loc.phone)) {
-        const adopted = await adoptListingPhoneIfEmpty(user, submittedPhone);
-        user = adopted.user;
-        if (adopted.changed) setSessionUser(res, user);
-      }
     }
 
     const handled = await handleOwnerClaim(req, {
@@ -5413,8 +5426,25 @@ app.post('/api/provider/locations/:id/claim/confirm', requireAuth, requireProvid
       return res.status(404).json({ error: 'Локацію не знайдено' });
     }
     if (!phonesMatch(accountPhone, primary.phone)) {
-      await logClaimStage(req, req.params.id, 'mismatch');
-      return res.status(403).json({ error: 'Телефон не збігається з точкою' });
+      const handled = await reviewInsteadOfClaim(req, {
+        loc: primary,
+        user: { ...fullUser, phone: accountPhone },
+        userPhone: accountPhone,
+        reason: 'account_mismatch',
+      });
+      return res.status(handled.status || 200).json(handled.body);
+    }
+
+    const share = assessPhoneShare(activeLocations(data.mockLocations), accountPhone, phonesMatch);
+    if (share.needsReview) {
+      const handled = await reviewInsteadOfClaim(req, {
+        loc: primary,
+        user: { ...fullUser, phone: accountPhone },
+        userPhone: accountPhone,
+        reason: 'shared_phone',
+        share,
+      });
+      return res.status(handled.status || 200).json(handled.body);
     }
 
     const targets = claimAll
@@ -5442,10 +5472,12 @@ app.post('/api/provider/locations/:id/claim/confirm', requireAuth, requireProvid
     await persistLocationsPatch(data, claimed);
     for (const loc of newlyClaimed) {
       await logClaimStage(req, loc.id, 'success');
+      await logClaimFunnel(req, 'claim_success', loc.id, user);
     }
     res.json({
       ok: true,
       claimedCount: claimed.length,
+      alreadyOwned: newlyClaimed.length === 0 && claimed.length > 0,
       locations: claimed.map(publicClaimPreview),
     });
   } catch (err) {

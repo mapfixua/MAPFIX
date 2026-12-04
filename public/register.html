@@ -56,7 +56,7 @@
 
         <label class="mf-label" for="phone">Телефон</label>
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380111111111">
-        <p class="mf-hint">Якщо номер збігається з карткою закладу — після реєстрації точка одразу ваша.</p>
+        <p class="mf-hint">Після реєстрації ми підтвердимо картку дзвінком на номер з картки або кодом у Telegram. Сам збіг номера картку не передає.</p>
 
         <label class="mf-label" for="email">Email (необовʼязково)</label>
         <input id="email" type="email" autocomplete="email" placeholder="you@gmail.com">
@@ -124,7 +124,7 @@
           document.getElementById('phone').required = true;
         }
         sub.textContent = nextRaw.includes('claim=1')
-          ? 'Створіть акаунт майстра. Введіть той самий телефон, що на картці закладу — заклад одразу стане вашим.'
+          ? 'Створіть акаунт майстра. Сам збіг номера картку не передає. Далі підтвердження: код у Telegram або дзвінок на номер з картки.'
           : 'Створіть акаунт майстра — потім зможете додати свій заклад на карту.';
       }
     } else {

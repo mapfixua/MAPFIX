@@ -1771,7 +1771,7 @@
           <div id="providerPaneClaim" class="admin-pane card">
             <h2>Забрати заклад з карти</h2>
             <p class="field-hint">
-              Знайдіть імпортовану точку за номером з вивіски. Якщо номер збігається з карткою — заклад одразу ваш, без коду в Telegram.
+              Знайдіть імпортовану точку за номером з вивіски. Сам збіг номера картку не передає. Якщо телефон акаунта збігається з карткою, надішлемо код у Telegram. Інакше ми зателефонуємо на номер з картки і підтвердимо.
             </p>
             <label for="providerClaimPhone">Номер телефону на картці</label>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;margin-bottom:12px">
@@ -7465,16 +7465,42 @@
           body: JSON.stringify({ phone, claimAll }),
         });
         const data = await req.json();
-        if (!req.ok) throw new Error(data.error || 'Помилка');
         if (data.needsRegister && data.registerUrl) {
           location.href = data.registerUrl;
           return;
         }
-        showMessage(
-          data.alreadyOwned
-            ? 'Ця точка вже ваша'
-            : `Готово: забрано точок — ${data.claimedCount}`
-        );
+        if (data.needsOtp) {
+          const code = String(window.prompt(data.message || 'Введіть 6-значний код з Telegram') || '').trim();
+          if (!/^\d{6}$/.test(code)) throw new Error('Введіть 6-значний код з Telegram');
+          const confirmRes = await fetch(`/api/provider/locations/${encodeURIComponent(locationId)}/claim/confirm`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, claimAll }),
+          });
+          const confirmed = await confirmRes.json().catch(() => ({}));
+          if (confirmed.pendingReview) {
+            showMessage(confirmed.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо');
+            return;
+          }
+          if (!confirmRes.ok) throw new Error(confirmed.error || 'Не вдалося підтвердити код');
+          showMessage(
+            confirmed.alreadyOwned
+              ? 'Ця точка вже ваша'
+              : `Готово: забрано точок — ${confirmed.claimedCount}`
+          );
+        } else if (data.pendingReview) {
+          showMessage(data.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо');
+          return;
+        } else if (!req.ok) {
+          throw new Error(data.error || 'Помилка');
+        } else {
+          showMessage(
+            data.alreadyOwned
+              ? 'Ця точка вже ваша'
+              : `Готово: забрано точок — ${data.claimedCount}`
+          );
+        }
         await reloadProvider();
         renderMyLocations();
         loadProviderClaim();

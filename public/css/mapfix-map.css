@@ -3055,3 +3055,28 @@
         @media (prefers-reduced-motion: reduce) {
             #app-shell.detail-docked #sidebar-detail-view.show { animation: none; }
         }
+
+        .claim-otp-box {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .claim-otp-box[hidden] { display: none; }
+        .claim-otp-hint {
+            margin: 0;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.4;
+            color: var(--muted);
+        }
+        .claim-otp-input {
+            width: 100%;
+            max-width: 200px;
+            padding: 8px 10px;
+            border: 1px solid var(--ink);
+            border-radius: 10px;
+            font-size: 16px;
+            letter-spacing: 0.2em;
+            box-sizing: border-box;
+        }

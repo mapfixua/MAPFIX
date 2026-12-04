@@ -4,7 +4,7 @@ require('./env.js');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { decideClaimAction } = require('../claim-flow.js');
+const { decideClaimAction, assessPhoneShare, CLAIM_PHONE_SHARE_LIMIT } = require('../claim-flow.js');
 const claims = require('../claim-requests.js');
 
 function phonesMatch(a, b) {
@@ -17,6 +17,7 @@ const unclaimed = {
   id: 'loc-salon',
   title: 'Салон на Прорізній',
   phone: '+380631112233',
+  cat: 'beauty',
   providerId: null,
 };
 
@@ -26,16 +27,42 @@ const user = {
   phone: '+380631112233',
 };
 
-test('phone match for a logged-in user claims the card without registration', () => {
+test('phone match for a logged-in user requires OTP, not an instant transfer or registration', () => {
   const decided = decideClaimAction({
     location: unclaimed,
     user,
     phonesMatch,
     mode: 'self',
   });
-  assert.equal(decided.action, 'claim');
+  assert.equal(decided.action, 'needs_otp');
   assert.equal(decided.loggedIn, true);
+  assert.equal(decided.phone, '+380631112233');
+  assert.notEqual(decided.action, 'claim');
   assert.notEqual(decided.action, 'needs_register');
+});
+
+test('entering only the public number on the card never transfers it', () => {
+  const typedByOwnerWithOtherPhone = decideClaimAction({
+    location: unclaimed,
+    user: { ...user, phone: '+380679990011' },
+    submittedPhone: '+380631112233',
+    phonesMatch,
+    mode: 'by-phone',
+  });
+  assert.equal(typedByOwnerWithOtherPhone.action, 'request_review');
+  assert.equal(typedByOwnerWithOtherPhone.reason, 'account_mismatch');
+  assert.notEqual(typedByOwnerWithOtherPhone.action, 'claim');
+
+  const typedWithEmptyAccount = decideClaimAction({
+    location: unclaimed,
+    user: { ...user, phone: '' },
+    submittedPhone: '+380631112233',
+    phonesMatch,
+    mode: 'by-phone',
+  });
+  assert.equal(typedWithEmptyAccount.action, 'request_review');
+  assert.equal(typedWithEmptyAccount.reason, 'unverified_public_number');
+  assert.notEqual(typedWithEmptyAccount.action, 'claim');
 });
 
 test('phone mismatch for a logged-in user opens a review request, not a taken-card dead end', () => {
@@ -51,20 +78,21 @@ test('phone mismatch for a logged-in user opens a review request, not a taken-ca
   assert.doesNotMatch(JSON.stringify(decided), /забрав|вже ваш|немає вільних/i);
 });
 
-test('already-logged-in user with a matching account phone claims immediately via claim-self', () => {
-  const byPhone = decideClaimAction({
+test('already-logged-in user with a matching account phone still needs OTP before the card moves', () => {
+  const decided = decideClaimAction({
     location: unclaimed,
     user,
-    submittedPhone: '',
+    submittedPhone: '+380631112233',
     phonesMatch,
-    mode: 'self',
+    mode: 'by-phone',
   });
-  assert.equal(byPhone.action, 'claim');
-  assert.equal(byPhone.phone, '+380631112233');
-  assert.equal(byPhone.loggedIn, true);
+  assert.equal(decided.action, 'needs_otp');
+  assert.equal(decided.phone, '+380631112233');
+  assert.equal(decided.loggedIn, true);
+  assert.notEqual(decided.action, 'claim');
 });
 
-test('guest with a matching typed phone is sent to registration', () => {
+test('guest with a matching typed phone is sent to registration, not given the card', () => {
   const decided = decideClaimAction({
     location: unclaimed,
     user: null,
@@ -73,6 +101,7 @@ test('guest with a matching typed phone is sent to registration', () => {
     mode: 'by-phone',
   });
   assert.equal(decided.action, 'needs_register');
+  assert.notEqual(decided.action, 'claim');
 });
 
 test('only a card already owned by someone else is reported as taken', () => {
@@ -91,6 +120,43 @@ test('only a card already owned by someone else is reported as taken', () => {
     mode: 'self',
   });
   assert.equal(own.action, 'already_owned');
+});
+
+test('a phone on many cards or on unrelated categories goes to review, not claim-all', () => {
+  const sameCat = [
+    unclaimed,
+    { id: 'loc-2', phone: unclaimed.phone, cat: 'beauty', providerId: null },
+    { id: 'loc-3', phone: unclaimed.phone, cat: 'beauty', providerId: null },
+  ];
+  const ok = assessPhoneShare(sameCat, unclaimed.phone, phonesMatch);
+  assert.equal(ok.needsReview, false);
+  assert.equal(ok.count, 3);
+
+  const tooMany = sameCat.concat({ id: 'loc-4', phone: unclaimed.phone, cat: 'beauty', providerId: null });
+  const many = assessPhoneShare(tooMany, unclaimed.phone, phonesMatch);
+  assert.equal(many.needsReview, true);
+  assert.equal(many.risk, 'many');
+  assert.ok(many.count > CLAIM_PHONE_SHARE_LIMIT);
+
+  const mixed = assessPhoneShare(
+    [unclaimed, { id: 'loc-repair', phone: unclaimed.phone, cat: 'repair', providerId: null }],
+    unclaimed.phone,
+    phonesMatch
+  );
+  assert.equal(mixed.needsReview, true);
+  assert.equal(mixed.risk, 'unrelated');
+
+  const decided = decideClaimAction({
+    location: unclaimed,
+    user,
+    phonesMatch,
+    mode: 'self',
+    phoneShare: many,
+  });
+  assert.equal(decided.action, 'request_review');
+  assert.equal(decided.reason, 'shared_phone');
+  assert.notEqual(decided.action, 'claim');
+  assert.notEqual(decided.action, 'needs_otp');
 });
 
 test('claim request flow: create pending, reuse one pending, approve transfers, reject stops', async () => {
