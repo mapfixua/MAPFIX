@@ -148,6 +148,8 @@ const analyticsEvents = require('./analytics-events.js');
 const claimInvite = require('./claim-invite.js');
 const claimRequests = require('./claim-requests.js');
 const { decideClaimAction, assessPhoneShare, phoneShareNote } = require('./claim-flow.js');
+const claimTelegram = require('./claim-telegram.js');
+const claimTelegramApply = require('./claim-telegram-apply.js');
 
 const inviteStats = claimInvite.createInviteStats({
   countLocationEvents: (locationId) => analyticsEvents.countLocationEvents(locationId),
@@ -5289,6 +5291,63 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/locations/:id/claim-telegram', claimRateLimit, async (req, res) => {
+  try {
+    const locationId = String(req.params.id || '').trim();
+    const data = await readData();
+    const loc = findLocation(data, locationId);
+    if (!loc || isLocationTrashed(loc)) {
+      return res.status(404).json({ error: 'Локацію не знайдено' });
+    }
+    if (loc.providerId) {
+      return res.status(409).json({ error: 'Точку вже забрав інший майстер' });
+    }
+    const signed = claimTelegram.signStartToken(locationId, { secret: JWT_SECRET });
+    if (!signed.ok) {
+      return res.status(500).json({ error: 'Не вдалося створити посилання в Telegram' });
+    }
+    const botUrl = claimTelegram.buildBotStartUrl(signed.token);
+    res.set('Cache-Control', 'no-store');
+    const wantsHtml = String(req.headers.accept || '').includes('text/html');
+    if (wantsHtml || req.query.redirect === '1' || !String(req.headers.accept || '').includes('application/json')) {
+      return res.redirect(302, botUrl);
+    }
+    return res.json({ ok: true, botUrl, expiresAt: signed.expiresAt });
+  } catch (err) {
+    console.error('[claim-telegram]', err);
+    res.status(500).json({ error: 'Не вдалося відкрити Telegram' });
+  }
+});
+
+app.get('/api/auth/claim-login', async (req, res) => {
+  try {
+    const consumed = await claimTelegramApply.consumeClaimLoginToken(String(req.query.t || ''), {
+      secret: JWT_SECRET,
+    });
+    if (!consumed.ok) {
+      const msg =
+        consumed.error === 'expired' || consumed.error === 'used'
+          ? 'Посилання недійсне або вже використане. Увійдіть через Telegram на сайті.'
+          : 'Недійсне посилання для входу.';
+      res.status(400);
+      res.type('html');
+      return res.send(
+        `<!doctype html><html lang="uk"><meta charset="utf-8"><title>MapFix</title><p>${msg}</p><p><a href="/login.html">Увійти</a></p>`
+      );
+    }
+    let user = (await readUsers()).find((row) => row.id === consumed.userId);
+    if (!user) user = await claimTelegramApply.findUserById(consumed.userId);
+    if (!user) return res.redirect('/login.html');
+    setSessionUser(res, user);
+    const next = String(req.query.next || '/admin').trim();
+    const safe = next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/admin';
+    return res.redirect(302, safe);
+  } catch (err) {
+    console.error('[claim-login]', err);
+    res.redirect('/login.html');
+  }
+});
+
 app.post('/api/claim/funnel', async (req, res) => {
   try {
     const type = String(req.body?.type || '').trim();
@@ -6462,6 +6521,38 @@ async function validateStartupData() {
     console.warn('[startup] Невідомі ролі в Supabase (users):', badUsers.map((u) => u.login).join(', '));
   }
 }
+
+function attachTelegramClaimRuntime() {
+  claimTelegram.attachRuntime({
+    secret: JWT_SECRET,
+    getPublicBaseUrl: claimTelegramApply.publicBaseUrl,
+    phonesMatch,
+    async getLocation(id) {
+      const data = await readData();
+      return findLocation(data, id);
+    },
+    async getLocations() {
+      const data = await readData();
+      return activeLocations(data.mockLocations);
+    },
+    transferCardToUser,
+    openClaimReviewRequest: (args) => openClaimReviewRequest({ headers: { 'user-agent': 'MapFixTelegramClaim/1.0' }, body: {} }, args),
+    promoteClientToProvider,
+    upsertProviderProfile,
+    async logFunnel(type, locationId, user) {
+      await logClaimFunnel(
+        {
+          headers: { 'user-agent': 'MapFixTelegramClaim/1.0' },
+          body: { path: '/telegram/claim', sid: String(user?.id || '') },
+        },
+        type,
+        locationId,
+        user
+      );
+    },
+  });
+}
+attachTelegramClaimRuntime();
 
 if (require.main === module) {
   const server = app.listen(PORT, async () => {

@@ -43,6 +43,8 @@ const OTHER_TYPES = [
   'claim_registration_completed',
   'claim_submitted',
   'claim_success',
+  'claim_tg_start',
+  'claim_tg_contact',
 ];
 
 const EVENT_TYPES = new Set([...CTA_TYPES, ...OTHER_TYPES]);
@@ -53,6 +55,8 @@ const CLAIM_FUNNEL_TYPES = [
   'claim_registration_completed',
   'claim_submitted',
   'claim_success',
+  'claim_tg_start',
+  'claim_tg_contact',
 ];
 
 const LOCATION_TYPES = new Set([...CTA_TYPES, 'view', ...CLAIM_FUNNEL_TYPES]);

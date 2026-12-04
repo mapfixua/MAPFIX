@@ -307,6 +307,23 @@
         }
         .card-claim-cta { margin: 10px 0 6px; }
         .card-claim-btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
+        .card-claim-tg-form { margin: 8px 0 0; }
+        .card-claim-btn-tg {
+            display: inline-block;
+            width: 100%;
+            box-sizing: border-box;
+            padding: 8px 12px;
+            border-radius: 12px;
+            border: 1.5px solid var(--ink);
+            background: #fff;
+            color: var(--ink);
+            font-size: 13px;
+            font-weight: 700;
+            font-family: inherit;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .card-claim-btn-tg:hover { background: #f8fafc; }
         .card-claim-result {
             margin: 8px 0 0;
             font-size: 13px;

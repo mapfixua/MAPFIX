@@ -20,7 +20,8 @@ const FUNNEL_STEPS = [
   { key: 'claim_success', type: 'claim_success', label: 'Картку забрано' },
 ];
 
-const CLAIM_FUNNEL_TYPES = FUNNEL_STEPS.map((step) => step.type);
+const CLAIM_TELEGRAM_TYPES = ['claim_tg_start', 'claim_tg_contact'];
+const CLAIM_FUNNEL_TYPES = [...FUNNEL_STEPS.map((step) => step.type), ...CLAIM_TELEGRAM_TYPES];
 
 const REQUEST_STATUS_LABELS = {
   pending_review: 'очікує перевірки',
@@ -144,14 +145,23 @@ function buildClaimInvite({ claimed, views, calls } = {}) {
   };
 }
 
+function claimTelegramCtaHtml(loc) {
+  const id = escapeHtmlAttr(String(loc?.id || ''));
+  const action = escapeHtmlAttr(`/api/locations/${encodeURIComponent(String(loc?.id || ''))}/claim-telegram`);
+  return `<form class="card-claim-tg-form" method="post" action="${action}">
+    <button type="submit" class="card-nearby-btn card-claim-btn-tg" data-claim-tg="1" data-location-id="${id}">Забрати через Telegram</button>
+  </form>`;
+}
+
 function claimCtaControlsHtml(loc, invite) {
   const href = escapeHtmlAttr(cardClaimRegisterHref(loc));
   const id = escapeHtmlAttr(String(loc?.id || ''));
   const cta = escapeHtml(invite.cta);
   const sub = escapeHtml(invite.sub);
-  return `<p class="card-nearby-cta card-claim-cta">
+  return `<div class="card-nearby-cta card-claim-cta">
     <a class="card-nearby-btn card-claim-btn" href="${href}" data-claim-cta="1" data-location-id="${id}">${cta}</a>
-  </p>
+    ${claimTelegramCtaHtml(loc)}
+  </div>
   <p class="card-claim-sub">${sub}</p>`;
 }
 
@@ -199,6 +209,8 @@ function funnelFromCounts(raw = {}) {
     claim_registration_completed: wholeCount(raw.claim_registration_completed),
     claim_submitted: wholeCount(raw.claim_submitted),
     claim_success: wholeCount(raw.claim_success),
+    claim_tg_start: wholeCount(raw.claim_tg_start),
+    claim_tg_contact: wholeCount(raw.claim_tg_contact),
   };
   const claimed = wholeCount(raw.claimed);
   const total = wholeCount(raw.total);
@@ -233,6 +245,10 @@ function funnelFromCounts(raw = {}) {
     claimedShare: total > 0 ? Math.round((claimed / total) * 1000) / 10 : 0,
     ctaConversion: cta > 0 ? Math.round((counts.claim_success / cta) * 1000) / 10 : null,
     viewConversion: views > 0 ? Math.round((counts.claim_success / views) * 1000) / 10 : null,
+    telegramSteps: [
+      { key: 'claim_tg_start', type: 'claim_tg_start', label: 'Старт у Telegram', count: counts.claim_tg_start },
+      { key: 'claim_tg_contact', type: 'claim_tg_contact', label: 'Поділилися номером у Telegram', count: counts.claim_tg_contact },
+    ],
   };
 }
 
@@ -289,6 +305,7 @@ module.exports = {
   STATS_CACHE_MS,
   FUNNEL_STEPS,
   CLAIM_FUNNEL_TYPES,
+  CLAIM_TELEGRAM_TYPES,
   REQUEST_STATUS_LABELS,
   escapeHtml,
   escapeHtmlAttr,
@@ -300,6 +317,7 @@ module.exports = {
   buildClaimInvite,
   claimInviteBlockHtml,
   claimCtaControlsHtml,
+  claimTelegramCtaHtml,
   cardNearbyCtaHtml,
   funnelFromCounts,
   createInviteStats,
