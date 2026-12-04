@@ -1,5 +1,5 @@
 /* Mapfix offline shell — network first, never hijack sitemap/API. */
-const CACHE = 'mapfix-shell-v15';
+const CACHE = 'mapfix-shell-v16';
 const ASSETS = [
   '/',
   '/manifest.json',
