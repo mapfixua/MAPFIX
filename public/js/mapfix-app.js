@@ -3474,7 +3474,10 @@
 
                 const sameSelected = State.selectedLocation?.id === locId;
                 if (!opts.detailRefresh && !sameSelected) resetPosterPlacement();
-                const mode = opts.mode || 'dive';
+                // Mobile skips the compact preview: a pin or list tap opens the full card.
+                const mode = (opts.mode === 'preview' && isMobileLayout())
+                    ? 'dive'
+                    : (opts.mode || 'dive');
                 if (!opts.forceMode && sameSelected && State.detailMode === 'dive' && opts.fromMarker) {
                     window.MapfixAnalytics?.rememberRecent?.({ id: loc.id, title: loc.title });
                     enterDetailDive();
@@ -4425,7 +4428,7 @@
 
             function bindProviderCard(card, loc) {
                 card.addEventListener('click', () => {
-                    openMasterDetail(loc.id, { mode: isMobileLayout() ? 'preview' : 'dive' });
+                    openMasterDetail(loc.id, { mode: 'dive' });
                 });
                 card.querySelectorAll('a, button').forEach((el) => {
                     el.addEventListener('click', (event) => event.stopPropagation());
@@ -5118,7 +5121,7 @@
                         trackLocationClick(loc.id, 'map_focus');
                         openMasterDetail(loc.id, {
                             fromMarker: true,
-                            mode: isMobileLayout() ? 'preview' : 'dive',
+                            mode: 'dive',
                         });
                     });
                     loc.markerInstance.on('dblclick', (e) => {
@@ -5844,7 +5847,7 @@
                 skipSheetReveal = true;
                 if (s.loc) {
                     openMasterDetail(s.loc, {
-                        mode: s.detailMode === 'preview' ? 'preview' : 'dive',
+                        mode: (s.detailMode === 'preview' && !isMobileLayout()) ? 'preview' : 'dive',
                         forceMode: true,
                         fromHistory: true,
                         keepServerSeo: true,
