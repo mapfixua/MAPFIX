@@ -272,6 +272,49 @@
             font-weight: 700;
             text-decoration: none;
         }
+        .card-claim-invite {
+            margin: 12px 0 0;
+            padding: 12px;
+            border: 1px solid var(--ink);
+            border-radius: 12px;
+            background: #fff;
+        }
+        .card-claim-title {
+            margin: 0 0 6px;
+            font-size: 14px;
+            font-weight: 800;
+            line-height: 1.3;
+        }
+        .card-claim-stat {
+            margin: 0 0 4px;
+            font-size: 13px;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+        .card-claim-benefits {
+            margin: 8px 0;
+            padding-left: 18px;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+        .card-claim-note,
+        .card-claim-sub {
+            margin: 0;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--muted);
+            line-height: 1.4;
+        }
+        .card-claim-cta { margin: 10px 0 6px; }
+        .card-claim-btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
+        .card-claim-result {
+            margin: 8px 0 0;
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1.4;
+            color: #0f766e;
+        }
+        .card-claim-result.is-error { color: #b91c1c; }
         .category-card.active {
             border-color: var(--ink);
             background: #fff;
@@ -3011,4 +3054,29 @@
         }
         @media (prefers-reduced-motion: reduce) {
             #app-shell.detail-docked #sidebar-detail-view.show { animation: none; }
+        }
+
+        .claim-otp-box {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .claim-otp-box[hidden] { display: none; }
+        .claim-otp-hint {
+            margin: 0;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.4;
+            color: var(--muted);
+        }
+        .claim-otp-input {
+            width: 100%;
+            max-width: 200px;
+            padding: 8px 10px;
+            border: 1px solid var(--ink);
+            border-radius: 10px;
+            font-size: 16px;
+            letter-spacing: 0.2em;
+            box-sizing: border-box;
         }

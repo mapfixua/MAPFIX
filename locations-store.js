@@ -33,6 +33,7 @@ function toDbRow(loc) {
     photos: Array.isArray(loc.photos) ? loc.photos : [],
     import_source: loc.importSource || loc.importMeta?.source || null,
     claimed_at: loc.claimedAt || null,
+    claim_method: loc.claimMethod || null,
     deleted_at: loc.deletedAt || null,
     deleted_reason: loc.deletedReason || null,
     google_place_id: loc.googlePlaceId ? String(loc.googlePlaceId).replace(/^places\//, '') : null,
@@ -68,6 +69,7 @@ function fromDbRow(row) {
     photos: Array.isArray(row.photos) ? row.photos : [],
     importSource: row.import_source || null,
     claimedAt: row.claimed_at || null,
+    claimMethod: row.claim_method || null,
     deletedAt: row.deleted_at || null,
     deletedReason: row.deleted_reason || null,
     googlePlaceId: row.google_place_id || null,
@@ -131,8 +133,8 @@ async function upsertLocationsToSupabase(locations) {
       const { google_place_id, business_status, last_review_at, review_dates, ...rest } = r;
       return rest;
     }],
-    [/claimed_at/i, (r) => {
-      const { claimed_at, ...rest } = r;
+    [/claimed_at|claim_method/i, (r) => {
+      const { claimed_at, claim_method, ...rest } = r;
       return rest;
     }],
     [/deleted_at|deleted_reason/i, (r) => {

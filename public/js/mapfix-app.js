@@ -978,7 +978,11 @@
             }
             if (urlParams.get('claim') === '1' && urlLoc) {
                 setTimeout(() => {
-                    document.getElementById('claimPhoneInput')?.focus();
+                    if (State.currentUser && State.currentUser.role !== 'admin') {
+                        window.startCardClaim(urlLoc, null, { fromQuery: true });
+                    } else {
+                        document.getElementById('claimPhoneInput')?.focus();
+                    }
                 }, 700);
             }
             if (urlParams.get('feedback') === '1') {
@@ -2472,19 +2476,49 @@
                 return '/register.html?role=provider&utm_source=card_cta&next=' + encodeURIComponent(next);
             }
 
+            function cardClaimInviteHtml(loc) {
+                if (!loc || loc.providerId) return '';
+                const invite = loc.claimInvite && loc.claimInvite.show !== false ? loc.claimInvite : null;
+                const title = invite?.title || 'Ваш бізнес уже представлений на MapFix';
+                const stats = (invite?.stats || [])
+                    .map((row) => `<p class="card-claim-stat">${escapeHtml(row.text)}</p>`)
+                    .join('');
+                const benefits = (invite?.benefits && invite.benefits.length
+                    ? invite.benefits
+                    : ['Редагувати інформацію й контакти', 'Додавати фото та послуги'])
+                    .map((item) => `<li>${escapeHtml(item)}</li>`)
+                    .join('');
+                const note = invite?.note || 'Без абонплати та комісій за дзвінки';
+                const cta = invite?.cta || 'Забрати картку бізнесу';
+                const sub = invite?.sub || 'Безкоштовно. Реєстрація за номером телефону';
+                return `<div class="card-claim-invite" data-claim-invite="1">
+                    <p class="card-claim-title">${escapeHtml(title)}</p>
+                    ${stats}
+                    <ul class="card-claim-benefits">${benefits}</ul>
+                    <p class="card-claim-note">${escapeHtml(note)}</p>
+                    <p class="card-nearby-cta card-claim-cta">
+                        <a class="card-nearby-btn card-claim-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${escapeHtml(loc.id)}">${escapeHtml(cta)}</a>
+                    </p>
+                    <p class="card-claim-sub">${escapeHtml(sub)}</p>
+                    <div class="claim-otp-box" hidden>
+                        <p class="claim-otp-hint"></p>
+                        <input type="text" class="claim-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код з Telegram">
+                        <button type="button" class="action-btn btn-claim claim-otp-btn" data-claim-otp="${escapeHtml(loc.id)}">Підтвердити код</button>
+                    </div>
+                    <p class="card-claim-result" data-claim-result hidden></p>
+                </div>`;
+            }
+
             function cardNearbyMastersHtml(loc) {
                 const links = [
                     ['/kyiv/beauty/hair', 'Перукар'],
                     ['/kyiv/beauty/nails', 'Манікюр'],
                     ['/kyiv/repair', 'Ремонт'],
                 ].map(([href, label]) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join('');
-                const claim = loc?.providerId
-                    ? ''
-                    : `<p class="card-nearby-cta"><a class="card-nearby-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}">Це ваш салон? Заберіть картку безкоштовно</a></p>`;
                 return `<section class="card-nearby" aria-label="Шукаєте майстра поруч?">
                     <h4 class="section-title">Шукаєте майстра поруч?</h4>
                     <ul class="card-nearby-links">${links}</ul>
-                    ${claim}
+                    ${cardClaimInviteHtml(loc)}
                 </section>`;
             }
 
@@ -3232,6 +3266,7 @@
                 if (detail.rating != null && Number.isFinite(Number(detail.rating))) loc.rating = Number(detail.rating);
                 if (detail.telegramUsername) loc.telegramUsername = detail.telegramUsername;
                 if (detail.importMeta && typeof detail.importMeta === 'object') loc.importMeta = detail.importMeta;
+                if (detail.claimInvite) loc.claimInvite = detail.claimInvite;
                 loc.detailLoaded = true;
                 return true;
             }
@@ -3626,13 +3661,19 @@
                     ? ' style="margin:0;font-size:12px;font-weight:600;line-height:1.4;color:var(--muted)"'
                     : '';
                 const intro = locHasClaimPhone
-                    ? 'Введіть телефон з картки. Якщо збігається — заклад одразу ваш.'
+                    ? 'Введіть телефон з картки. Сам збіг номера картку не передає. Підтвердження: код у Telegram або дзвінок на номер з картки.'
                     : 'У точки немає телефону для підтвердження. Напишіть нам через «Повідомити про помилку» — призначимо вручну.';
+                const otpBox = `<div class="claim-otp-box" hidden>
+                        <p class="claim-otp-hint"></p>
+                        <input type="text" class="claim-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код з Telegram">
+                        <button type="button" class="action-btn btn-claim claim-otp-btn" data-claim-otp="${locIdEsc}">Підтвердити код</button>
+                    </div>`;
                 const controls = locHasClaimPhone
                     ? `<form class="claim-phone-form" id="claimByPhoneForm" onsubmit="event.preventDefault(); event.stopPropagation(); submitClaimByPhone(event, '${locIdEsc}')">
                         <input type="tel" id="claimPhoneInput" inputmode="tel" autocomplete="tel" placeholder="+380XXXXXXXXX" required>
                         <p class="claim-phone-error" id="claimPhoneError" hidden></p>
                         <button type="submit" class="action-btn btn-claim" id="claimLocBtn">Забрати заклад</button>
+                        ${otpBox}
                         <p class="claim-phone-login">Уже є акаунт? <a href="${escapeHtml(claimLoginUrl(loc.id))}">Увійти</a></p>
                        </form>`
                     : `<button type="button" class="action-btn btn-claim" id="claimLocBtn" onclick="event.stopPropagation(); submitClaimByPhone(event, '${locIdEsc}')">Повідомити, що це мій заклад</button>`;
@@ -3730,6 +3771,101 @@
                 errEl.textContent = message;
             }
 
+            function showClaimOtpForm(message) {
+                const boxes = document.querySelectorAll('.claim-otp-box');
+                boxes.forEach((box) => {
+                    box.hidden = false;
+                    const hint = box.querySelector('.claim-otp-hint');
+                    if (hint) hint.textContent = message || 'Код надіслано в Telegram. Введіть його, щоб забрати заклад.';
+                });
+                const input = document.querySelector('.claim-otp-box:not([hidden]) .claim-otp-input');
+                try { input?.focus({ preventScroll: true }); } catch (_) { input?.focus(); }
+                scrollClaimFormIntoView();
+            }
+
+            function applyClaimApiResult(locationId, data) {
+                if (data?.needsRegister && data.registerUrl) {
+                    location.href = withTrackingQuery(data.registerUrl);
+                    return 'redirect';
+                }
+                if (data?.needsOtp) {
+                    showClaimOtpForm(data.message || data.error);
+                    return 'otp';
+                }
+                if (data?.pendingReview) {
+                    const msg = data.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо';
+                    setClaimPhoneError('');
+                    showClaimResult(msg, false);
+                    try {
+                        const clean = new URL(window.location.href);
+                        clean.searchParams.delete('claim');
+                        window.history.replaceState({}, '', clean.pathname + clean.search);
+                    } catch (_) {}
+                    return 'review';
+                }
+                return 'ok';
+            }
+
+            window.submitClaimOtp = async function(event, locationId) {
+                if (event) {
+                    event.preventDefault?.();
+                    event.stopPropagation?.();
+                }
+                const input = (event?.target?.closest?.('.claim-otp-box') || document).querySelector('.claim-otp-input');
+                const code = String(input?.value || document.querySelector('.claim-otp-input')?.value || '').trim();
+                if (!/^\d{6}$/.test(code)) {
+                    setClaimPhoneError('Введіть 6-значний код з Telegram');
+                    showClaimResult('Введіть 6-значний код з Telegram', true);
+                    input?.focus();
+                    return;
+                }
+                const btn = event?.target?.closest?.('.claim-otp-btn');
+                if (btn) btn.disabled = true;
+                setClaimPhoneError('');
+                try {
+                    const res = await fetch(
+                        '/api/provider/locations/' + encodeURIComponent(locationId) + '/claim/confirm',
+                        {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(Object.assign({}, analyticsBody(), { code, claimAll: true })),
+                        }
+                    );
+                    const data = await res.json().catch(() => ({}));
+                    const next = applyClaimApiResult(locationId, data);
+                    if (next !== 'ok') return;
+                    if (!res.ok) throw new Error(data.error || 'Не вдалося підтвердити код');
+                    await loadSession();
+                    updateHeaderAuthUI();
+                    try {
+                        const clean = new URL(window.location.href);
+                        clean.searchParams.delete('claim');
+                        window.history.replaceState({}, '', clean.pathname + clean.search);
+                    } catch (_) {}
+                    await refreshMapData();
+                    openMasterDetail(locationId, { mode: 'dive', forceMode: true });
+                    const n = Number(data.claimedCount) || 0;
+                    showClaimResult(
+                        data.alreadyOwned ? 'Цей заклад уже ваш.' : (n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.'),
+                        false
+                    );
+                } catch (err) {
+                    setClaimPhoneError(err.message || 'Помилка');
+                    showClaimResult(err.message || 'Помилка', true);
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            };
+
+            document.addEventListener('click', (event) => {
+                const otpBtn = event.target.closest?.('.claim-otp-btn');
+                if (!otpBtn) return;
+                event.preventDefault();
+                event.stopPropagation();
+                window.submitClaimOtp(event, otpBtn.getAttribute('data-claim-otp'));
+            });
+
             window.submitClaimByPhone = async function(event, locationId) {
                 if (event) {
                     event.preventDefault?.();
@@ -3769,11 +3905,9 @@
                         }
                     );
                     const data = await res.json().catch(() => ({}));
+                    const next = applyClaimApiResult(locationId, data);
+                    if (next !== 'ok') return;
                     if (!res.ok) throw new Error(data.error || 'Не вдалося забрати заклад');
-                    if (data.needsRegister && data.registerUrl) {
-                        location.href = withTrackingQuery(data.registerUrl);
-                        return;
-                    }
                     await loadSession();
                     updateHeaderAuthUI();
                     try {
@@ -3795,6 +3929,94 @@
                     if (btn) btn.disabled = false;
                 }
             };
+
+
+            function showClaimResult(message, isError) {
+                const box = document.querySelector('[data-claim-result]');
+                if (!box) {
+                    if (message) alert(message);
+                    return;
+                }
+                if (!message) {
+                    box.hidden = true;
+                    box.textContent = '';
+                    box.classList.remove('is-error');
+                    return;
+                }
+                box.hidden = false;
+                box.textContent = message;
+                box.classList.toggle('is-error', Boolean(isError));
+            }
+
+            window.startCardClaim = async function(locationId, event, opts = {}) {
+                if (event) {
+                    event.preventDefault?.();
+                    event.stopPropagation?.();
+                }
+                if (!opts.fromQuery) trackLocationClick(locationId, 'claim_cta_click');
+                const u = State.currentUser;
+                if (!u) {
+                    location.href = withTrackingQuery(cardClaimRegisterHref({ id: locationId }));
+                    return;
+                }
+                if (u.role === 'admin') {
+                    if (confirm('Ви в акаунті адміна. Відкрити картку в адмінці, щоб призначити власника?')) {
+                        location.href = '/admin?pane=locations&loc=' + encodeURIComponent(locationId);
+                    }
+                    return;
+                }
+                const btn = document.querySelector('[data-claim-cta][data-location-id="' + locationId + '"]');
+                if (btn) btn.setAttribute('aria-disabled', 'true');
+                showClaimResult('');
+                try {
+                    const res = await fetch('/api/locations/' + encodeURIComponent(locationId) + '/claim-self', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(Object.assign({}, analyticsBody(), { claimAll: true })),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    const next = applyClaimApiResult(locationId, data);
+                    if (next !== 'ok') return;
+                    if (!res.ok) throw new Error(data.error || 'Не вдалося забрати заклад');
+                    await loadSession();
+                    updateHeaderAuthUI();
+                    try {
+                        const clean = new URL(window.location.href);
+                        clean.searchParams.delete('claim');
+                        window.history.replaceState({}, '', clean.pathname + clean.search);
+                    } catch (_) {}
+                    await refreshMapData();
+                    openMasterDetail(locationId, { mode: 'dive', forceMode: true });
+                    const n = Number(data.claimedCount) || 0;
+                    if (data.alreadyOwned) {
+                        showClaimResult('Цей заклад уже ваш.', false);
+                    } else {
+                        showClaimResult(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.', false);
+                    }
+                } catch (err) {
+                    showClaimResult(err.message || 'Помилка', true);
+                } finally {
+                    if (btn) btn.removeAttribute('aria-disabled');
+                }
+            };
+
+            document.addEventListener('click', (event) => {
+                const link = event.target.closest?.('[data-claim-cta]');
+                if (!link) return;
+                const locationId = link.getAttribute('data-location-id') || State.selectedLocation?.id;
+                if (!locationId) return;
+                if (link.getAttribute('aria-disabled') === 'true') {
+                    event.preventDefault();
+                    return;
+                }
+                if (!State.currentUser) {
+                    trackLocationClick(locationId, 'claim_cta_click');
+                    return;
+                }
+                event.preventDefault();
+                window.startCardClaim(locationId, event);
+            });
 
             window.claimLocationFromMap = function(locationId) {
                 return window.submitClaimByPhone(null, locationId);

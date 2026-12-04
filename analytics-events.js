@@ -38,11 +38,24 @@ const OTHER_TYPES = [
   'support',
   'pwa',
   'catalog_click',
+  'claim_cta_click',
+  'claim_registration_started',
+  'claim_registration_completed',
+  'claim_submitted',
+  'claim_success',
 ];
 
 const EVENT_TYPES = new Set([...CTA_TYPES, ...OTHER_TYPES]);
 
-const LOCATION_TYPES = new Set([...CTA_TYPES, 'view']);
+const CLAIM_FUNNEL_TYPES = [
+  'claim_cta_click',
+  'claim_registration_started',
+  'claim_registration_completed',
+  'claim_submitted',
+  'claim_success',
+];
+
+const LOCATION_TYPES = new Set([...CTA_TYPES, 'view', ...CLAIM_FUNNEL_TYPES]);
 
 const BOT_RE =
   /bot|crawl|spider|slurp|lighthouse|headless|preview|facebookexternalhit|embedly|curl\/|wget|python-|node-fetch|axios|go-http|okhttp|vercel-screenshot/i;
@@ -849,12 +862,88 @@ async function sessionSourcesFor(sessionIds, to) {
   return out;
 }
 
+
+/** Count view/call events for one card since a timestamp. Bots never reach the table. Admin traffic is ignored. */
+async function countLocationEvents(locationId, { since, types = ['view', 'call'] } = {}) {
+  const id = String(locationId || '').trim();
+  const out = { views: 0, calls: 0, available: false };
+  if (!id) return out;
+  const from = since || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  try {
+    const { data, error } = await withTimeout(
+      supabaseClient
+        .from(TABLE)
+        .select('event_type, path, user_role')
+        .eq('location_id', id)
+        .in('event_type', types)
+        .gte('created_at', from)
+        .limit(MAX_SCAN_ROWS),
+      2000
+    );
+    if (error) {
+      if (!isMissingTable(error)) console.warn('[analytics-events] count location', error.message);
+      return out;
+    }
+    out.available = true;
+    for (const row of data || []) {
+      if (isAdminEventRow(row)) continue;
+      if (row.event_type === 'view') out.views += 1;
+      else if (row.event_type === 'call') out.calls += 1;
+    }
+    return out;
+  } catch (err) {
+    console.warn('[analytics-events] count location', err.message);
+    return out;
+  }
+}
+
+/** Count rows by event_type for a time range. Does not invent values when the table is missing. */
+async function countEventsByType({ types, from = null, to = null, locationIds = null } = {}) {
+  const wanted = [...new Set((types || []).map((t) => String(t || '').trim()).filter(Boolean))];
+  const counts = Object.fromEntries(wanted.map((t) => [t, 0]));
+  if (!wanted.length) return { ok: true, counts, available: true };
+  const ids = Array.isArray(locationIds) ? [...new Set(locationIds.map((id) => String(id || '').trim()).filter(Boolean))] : null;
+  try {
+    const pages = [];
+    for (let offset = 0; offset < MAX_SCAN_ROWS; offset += PAGE) {
+      let q = supabaseClient.from(TABLE).select('event_type, location_id, path, user_role');
+      q = wanted.length === 1 ? q.eq('event_type', wanted[0]) : q.in('event_type', wanted);
+      if (from) q = q.gte('created_at', from);
+      if (to) q = q.lt('created_at', to);
+      if (ids && ids.length && ids.length <= 200) q = q.in('location_id', ids);
+      const { data, error } = await withTimeout(
+        q.order('created_at', { ascending: false }).range(offset, offset + PAGE - 1),
+        2500
+      );
+      if (error) {
+        if (isMissingTable(error)) return { ok: false, missing: true, available: false, counts };
+        return { ok: false, error, available: false, counts };
+      }
+      pages.push(...(data || []));
+      if (!data || data.length < PAGE) break;
+    }
+    const allow = ids && ids.length > 200 ? new Set(ids) : null;
+    for (const row of pages) {
+      if (isAdminEventRow(row)) continue;
+      if (allow && !allow.has(String(row.location_id || ''))) continue;
+      if (Object.prototype.hasOwnProperty.call(counts, row.event_type)) counts[row.event_type] += 1;
+    }
+    return { ok: true, available: true, counts };
+  } catch (err) {
+    console.warn('[analytics-events] count types', err.message);
+    return { ok: false, available: false, counts };
+  }
+}
+
 module.exports = {
   TABLE,
   CTA_TYPES,
   OTHER_TYPES,
   EVENT_TYPES,
   LOCATION_TYPES,
+  CLAIM_FUNNEL_TYPES,
+  countLocationEvents,
+  countEventsByType,
   CLICK_NETS,
   parseDevice,
   referrerHost,

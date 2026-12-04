@@ -56,7 +56,7 @@
 
         <label class="mf-label" for="phone">Телефон</label>
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380111111111">
-        <p class="mf-hint">Якщо номер збігається з карткою закладу — після реєстрації точка одразу ваша.</p>
+        <p class="mf-hint">Після реєстрації ми підтвердимо картку дзвінком на номер з картки або кодом у Telegram. Сам збіг номера картку не передає.</p>
 
         <label class="mf-label" for="email">Email (необовʼязково)</label>
         <input id="email" type="email" autocomplete="email" placeholder="you@gmail.com">
@@ -124,12 +124,34 @@
           document.getElementById('phone').required = true;
         }
         sub.textContent = nextRaw.includes('claim=1')
-          ? 'Створіть акаунт майстра. Введіть той самий телефон, що на картці закладу — заклад одразу стане вашим.'
+          ? 'Створіть акаунт майстра. Сам збіг номера картку не передає. Далі підтвердження: код у Telegram або дзвінок на номер з картки.'
           : 'Створіть акаунт майстра — потім зможете додати свій заклад на карту.';
       }
     } else {
       setRole('client');
     }
+
+    (function logClaimRegistrationStarted() {
+      const fromCta = registerParams.get('utm_source') === 'card_cta' || (registerParams.get('next') || '').includes('claim=1');
+      if (!fromCta) return;
+      const next = registerParams.get('next') || '';
+      const match = next.match(/^\/p\/([^/?#]+)/);
+      let locationId = '';
+      try { locationId = match ? decodeURIComponent(match[1]) : ''; } catch (_) { locationId = match ? match[1] : ''; }
+      const ctx = window.MapfixAnalytics?.context?.() || {};
+      const body = { type: 'claim_registration_started', locationId };
+      if (ctx.sid) body.sid = ctx.sid;
+      if (ctx.utm) body.utm = ctx.utm;
+      if (ctx.ref) body.ref = ctx.ref;
+      if (ctx.path) body.path = ctx.path;
+      fetch('/api/claim/funnel', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        keepalive: true,
+      }).catch(() => {});
+    })();
 
     function safeNextPath() {
       try {
@@ -382,6 +404,8 @@
         companyName: document.getElementById('companyName').value.trim(),
         categoryKey: document.getElementById('categoryKey').value,
       };
+      const nextPath = safeNextPath();
+      if (nextPath) body.next = nextPath;
       Object.assign(body, analyticsFields());
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 28000);
