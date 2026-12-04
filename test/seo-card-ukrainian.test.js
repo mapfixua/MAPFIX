@@ -205,6 +205,11 @@ test('the map app keeps the nearby block and hides the discreet sub from ordinar
   assert.match(app, /catalogItemIsDiscreet/);
   assert.doesNotMatch(app, /beauty\/erotic_massage/);
   const css = fs.readFileSync(path.join(__dirname, '../public/css/mapfix-map.css'), 'utf8');
+  assert.match(app, /cardClaimDockHtml/);
+  assert.match(app, /detailClaimDock/);
+  assert.match(app, /Це ваш бізнес\?/);
   assert.match(css, /#sidebar-detail-view\.mode-dive \.profile-more-body/);
   assert.match(css, /touch-action:\s*pan-y/);
+  assert.match(css, /#app-shell\.poster-anchored #sidebar-detail-view\.show\.mode-dive #detailClaimDock:not\(\[hidden\]\)/);
+  assert.match(css, /#detailClaimDock,[\s\S]*display:\s*none/);
 });

@@ -156,3 +156,17 @@ test('invite stats cache returns real counts and never invents data when the sou
   assert.equal(fallback.views, 0);
   assert.equal((await broken.inviteFor({ id: 'loc-claimed', providerId: 'u1' })).show, false);
 });
+
+test('desktop dock is a compact visible CTA and stays off claimed cards', () => {
+  const claimed = invite.claimDesktopDockHtml({ id: 'loc-1', providerId: 'u1' });
+  assert.equal(claimed, '');
+  const html = invite.claimDesktopDockHtml({ id: 'loc-imp-23eb9d07' });
+  assert.match(html, /Це ваш бізнес\?/);
+  assert.match(html, /Забрати картку/);
+  assert.match(html, /Через Telegram/);
+  assert.match(html, /data-claim-cta="1"/);
+  assert.match(html, /data-claim-tg="1"/);
+  assert.match(html, /utm_source=card_cta/);
+  assert.match(html, /\/api\/locations\/loc-imp-23eb9d07\/claim-telegram/);
+  assert.doesNotMatch(html, /card-claim-invite/);
+});
