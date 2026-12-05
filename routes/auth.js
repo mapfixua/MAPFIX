@@ -8,7 +8,7 @@ const analyticsEvents = require('../analytics-events.js');
 
 async function recordAuthEvent(req, { type, user, method }) {
   const field = type === 'register' ? 'registers' : 'logins';
-  if (!analyticsEvents.isAdminTraffic({ path: req.body?.path, role: user?.role })) {
+  if (analyticsEvents.isPublicKpiTraffic(req, { path: req.body?.path, role: user?.role })) {
     analytics.bumpTotal(field).catch(() => {});
   }
   await analyticsEvents.logEvent(req, {

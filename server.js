@@ -1364,6 +1364,7 @@ app.get('/admin', (req, res) => {
   }
   res.set('Cache-Control', 'no-store');
   res.set('X-Robots-Tag', 'noindex, nofollow');
+  analyticsEvents.setNotrackCookie(res);
   res.sendFile(path.resolve(PUBLIC_DIR, 'admin.html'));
 });
 
@@ -1418,15 +1419,15 @@ analyticsEvents.setLocationResolver(async (id) => {
   }
 });
 
-/** Public KPI counters ignore /admin and the admin role. The event row is still written. */
+/** Public KPI counters ignore /admin, the admin role, and browsers with mf_notrack. */
 function countsPublicKpi(req) {
   const body = req?.body && typeof req.body === 'object' ? req.body : {};
-  return !analyticsEvents.isAdminTraffic({ path: body.path, role: getSessionUser(req)?.role });
+  return analyticsEvents.isPublicKpiTraffic(req, { path: body.path, role: getSessionUser(req)?.role });
 }
 
 async function recordAccountEvent(req, { type, user, method }) {
   const field = type === 'register' ? 'registers' : type === 'login' ? 'logins' : null;
-  if (field && !analyticsEvents.isAdminTraffic({ path: req.body?.path, role: user?.role })) {
+  if (field && analyticsEvents.isPublicKpiTraffic(req, { path: req.body?.path, role: user?.role })) {
     analytics.bumpTotal(field).catch(() => {});
   }
   await analyticsEvents.logEvent(req, {
@@ -2234,7 +2235,7 @@ app.get('/api/admin/analytics/events', requireAuth, requireAdmin, async (req, re
       throw fetched.error || new Error('events read failed');
     }
     const allRows = fetched.rows;
-    const rows = includeAdmin ? allRows : allRows.filter((r) => !analyticsEvents.isAdminEventRow(r));
+    const rows = includeAdmin ? allRows : allRows.filter((r) => !analyticsEvents.isExcludedEventRow(r));
     const sessionSources = await analyticsEvents
       .sessionSourcesFor(
         rows.filter((r) => !r.utm_source && !r.referrer_host).map((r) => r.session_id),

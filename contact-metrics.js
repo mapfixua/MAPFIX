@@ -128,7 +128,7 @@ function isBotSession(sid) {
  */
 function buildContactMetrics(rows, { locations = [], fromDay = null, toDay = null, cardLimit = 25 } = {}) {
   const clean = (rows || [])
-    .filter((r) => r && !r.legacy && !analyticsEvents.isAdminEventRow(r) && TYPES.includes(r.event_type))
+    .filter((r) => r && !r.legacy && !analyticsEvents.isExcludedEventRow(r) && TYPES.includes(r.event_type))
     .slice()
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || (Number(a.id) || 0) - (Number(b.id) || 0));
 
