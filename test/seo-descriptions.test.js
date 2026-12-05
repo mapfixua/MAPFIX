@@ -113,7 +113,7 @@ test('import stub becomes a factual Ukrainian paragraph', () => {
     { loc: loc.id },
     { masterCatalog: catalog, mockLocations: [loc] }
   );
-  const biz = graph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+  const biz = graph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
   const json = JSON.stringify(graph);
   assert.match(biz.description, /Стоматологічна клініка/);
   assert.equal(json.includes('aggregateRating'), false);

@@ -102,7 +102,7 @@ test('a Ukrainian card title is not rewritten', () => {
 test('JSON-LD LocalBusiness keeps real contacts and skips imported Google ratings', () => {
   const landing = { loc: salon.id };
   const graph = seo.jsonLdGraph(seo.buildSeo(landing, dataWith([salon])), landing, dataWith([salon]));
-  const biz = graph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+  const biz = graph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
   assert.equal(biz.name, 'Erotic massage Kiev salon, nuru, body');
   assert.equal(biz.telephone, '+380638555050');
   assert.equal(biz.address.streetAddress, 'вулиця Прорізна, 11, Київ, 01135');
@@ -122,7 +122,7 @@ test('JSON-LD adds hours and aggregateRating from Mapfix data only', () => {
   };
   const landing = { loc: loc.id };
   const graph = seo.jsonLdGraph(seo.buildSeo(landing, dataWith([loc])), landing, dataWith([loc]));
-  const biz = graph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+  const biz = graph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
   assert.ok(Array.isArray(biz.openingHoursSpecification) && biz.openingHoursSpecification.length);
   assert.equal(biz.aggregateRating.reviewCount, 1);
   assert.equal(biz.aggregateRating.ratingValue, 5);

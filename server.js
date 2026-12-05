@@ -146,6 +146,8 @@ const analytics = require('./analytics.js');
 const analyticsRollups = require('./analytics-rollups.js');
 const analyticsEvents = require('./analytics-events.js');
 const claimInvite = require('./claim-invite.js');
+const { cardCompleteness } = require('./card-completeness.js');
+const contactMetrics = require('./contact-metrics.js');
 const claimRequests = require('./claim-requests.js');
 const { decideClaimAction, assessPhoneShare, phoneShareNote } = require('./claim-flow.js');
 const claimTelegram = require('./claim-telegram.js');
@@ -2184,6 +2186,20 @@ app.get('/api/admin/analytics', requireAuth, requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('[admin analytics]', err);
     res.status(500).json({ error: 'Не вдалося завантажити аналітику' });
+  }
+});
+
+/** Contact actions per week / card / traffic channel. ?weeks=8 (1–26). */
+app.get('/api/admin/analytics/contacts', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const data = await readData();
+    const locations = (data.mockLocations || []).map((l) => ({ id: l.id, title: l.title }));
+    const payload = await contactMetrics.loadContactMetrics({ weeks: req.query.weeks, locations });
+    res.json(payload);
+  } catch (err) {
+    console.error('[admin analytics contacts]', err);
+    res.status(500).json({ error: 'Не вдалося порахувати контакти' });
   }
 });
 
@@ -4848,7 +4864,7 @@ app.get('/api/provider/dashboard', requireAuth, rejectClientFromPanel, requirePr
 
     res.json({
       profile,
-      locations,
+      locations: locations.map((l) => ({ ...l, completeness: cardCompleteness(l) })),
       masterCatalog: data.masterCatalog,
       account: {
         phone: accountPhone,
