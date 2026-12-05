@@ -1105,6 +1105,19 @@
             <p class="field-hint" style="margin-top:0">Перегляди ще незабраних карток, кліки «Забрати картку бізнесу», реєстрації з картки, заявки та успішні заклеймлення. Між кроками показано відсіювання.</p>
             <div id="analyticsClaimFunnel"><p class="list-item-meta">—</p></div>
 
+            <h3 style="margin:18px 0 8px">Контакти за джерелами</h3>
+            <p class="field-hint" style="margin-top:0">«Подзвонити», «Написати», кліки «Забрати картку», старт і завершення claim у Telegram. Конверсія рахується за сесіями: скільки візитів (або відкриттів картки) закінчились дзвінком чи повідомленням. Джерело сесії визначає перший не прямий захід: utm_source (ktsb, tg_invite, fb_*, instagram) або реферер (Google органіка).</p>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+              <label for="contactMetricsWeeks" class="field-hint" style="margin:0">Період</label>
+              <select id="contactMetricsWeeks" style="width:auto">
+                <option value="4">4 тижні</option>
+                <option value="8" selected>8 тижнів</option>
+                <option value="12">12 тижнів</option>
+                <option value="26">26 тижнів</option>
+              </select>
+            </div>
+            <div id="analyticsContactMetrics"><p class="list-item-meta">—</p></div>
+
             <h3 style="font-size:1rem;margin:0 0 8px">Ключові метрики по днях</h3>
             <p class="field-hint" style="margin-top:0" id="analyticsChartsHint">
               Графік показує дні обраного фільтра, зокрема дзвінки, чат і маршрути.
@@ -2770,6 +2783,7 @@
             .join('');
         }
         renderClaimFunnel(data.claimFunnel);
+        loadContactMetrics();
 
         if (platformEl) {
           platformEl.innerHTML = [
@@ -3146,6 +3160,95 @@
       }
     });
 
+
+    function contactPct(value) {
+      return value == null ? '—' : `${value}%`;
+    }
+
+    async function loadContactMetrics() {
+      const root = document.getElementById('analyticsContactMetrics');
+      if (!root) return;
+      const select = document.getElementById('contactMetricsWeeks');
+      if (select && !select.dataset.bound) {
+        select.dataset.bound = '1';
+        select.addEventListener('change', () => loadContactMetrics());
+      }
+      const weeks = select?.value || '8';
+      root.innerHTML = '<p class="list-item-meta">Завантаження…</p>';
+      try {
+        const data = await apiFetch('/api/admin/analytics/contacts?weeks=' + encodeURIComponent(weeks));
+        renderContactMetrics(data);
+      } catch (err) {
+        root.innerHTML = `<p class="list-item-meta">${esc(err.message || 'Не вдалося завантажити контакти')}</p>`;
+      }
+    }
+
+    function renderContactMetrics(data) {
+      const root = document.getElementById('analyticsContactMetrics');
+      if (!root) return;
+      if (!data || data.available === false) {
+        root.innerHTML = '<p class="list-item-meta">Немає даних подій за цей період.</p>';
+        return;
+      }
+      const t = data.totals || {};
+      const summary = `<div class="stat-grid" style="margin-bottom:10px">${[
+        ['Візити (сесії)', t.visits || 0],
+        ['Відкриття карток', t.views || 0],
+        ['Подзвонити', t.calls || 0],
+        ['Написати', t.chats || 0],
+        ['Візит → контакт', contactPct(t.visitToContact)],
+        ['Картка → контакт', contactPct(t.viewToContact)],
+        ['Кліки «Забрати картку»', t.claimClicks || 0],
+        ['Claim у TG: старт', t.claimTgStarts || 0],
+        ['Картку забрано', t.claimSuccess || 0],
+      ]
+        .map(([label, value]) => `<div class="stat-card"><div class="stat-value">${esc(String(value))}</div><div class="stat-label">${esc(label)}</div></div>`)
+        .join('')}</div>`;
+      const channelRows = (data.channels || []).map((r) => ({
+        'Джерело': r.label,
+        'Візити': r.visits,
+        'Відкриття карток': r.views,
+        'Подзвонити': r.calls,
+        'Написати': r.chats,
+        'Сесій з контактом': r.contactSessions,
+        'Візит → контакт': contactPct(r.visitToContact),
+        'Картка → контакт': contactPct(r.viewToContact),
+        '«Забрати картку»': r.claimClicks,
+        'TG старт': r.claimTgStarts,
+        'TG номер': r.claimTgContacts,
+        'Забрано': r.claimSuccess,
+      }));
+      const weekRows = (data.weeks || []).map((r) => ({
+        'Тиждень з': r.week,
+        'Візити': r.visits,
+        'Відкриття карток': r.views,
+        'Подзвонити': r.calls,
+        'Написати': r.chats,
+        'Візит → контакт': contactPct(r.visitToContact),
+        'Картка → контакт': contactPct(r.viewToContact),
+        '«Забрати картку»': r.claimClicks,
+        'TG старт': r.claimTgStarts,
+        'Забрано': r.claimSuccess,
+      }));
+      const cardRows = (data.cards || []).map((r) => ({
+        'Картка': r.title,
+        'Відкриття': r.views,
+        'Подзвонити': r.calls,
+        'Написати': r.chats,
+        'Картка → контакт': contactPct(r.viewToContact),
+        '«Забрати картку»': r.claimClicks,
+        'Забрано': r.claimSuccess,
+        'Головне джерело': r.topChannel,
+      }));
+      const note = data.truncated ? '<p class="field-hint">Подій забагато, показано частину. Оберіть коротший період.</p>' : '';
+      root.innerHTML = `${summary}${note}
+        <h4 style="margin:12px 0 6px;font-size:0.95rem">За джерелами (${esc(data.fromDay || '')} — ${esc(data.toDay || '')})</h4>
+        ${analyticsSheetTable(channelRows)}
+        <h4 style="margin:12px 0 6px;font-size:0.95rem">По тижнях</h4>
+        ${analyticsSheetTable(weekRows)}
+        <h4 style="margin:12px 0 6px;font-size:0.95rem">Картки з найбільшою кількістю контактів</h4>
+        ${analyticsSheetTable(cardRows)}`;
+    }
 
     function renderClaimFunnel(payload) {
       const root = document.getElementById('analyticsClaimFunnel');
@@ -6385,6 +6488,14 @@
                 .join(', ');
               const more = (l.subcats || []).length > 4 ? '…' : '';
               const sch = scheduleSummaryText(l);
+              const comp = l.completeness;
+              const compPct = comp ? Math.max(0, Math.min(100, Number(comp.percent) || 0)) : 0;
+              const compHtml = comp
+                ? `<div class="card-completeness" data-completeness="${compPct}" style="margin:6px 0 2px">
+            <div style="height:6px;border-radius:999px;background:#e4e6eb;overflow:hidden" aria-hidden="true"><div style="height:100%;width:${compPct}%;background:${compPct >= 100 ? '#12c4b5' : compPct >= 70 ? '#f5b301' : '#f97316'}"></div></div>
+            <div class="list-item-meta" style="margin-top:4px">${esc(comp.hint || '')}</div>
+          </div>`
+                : '';
               return `
         <div class="list-item">
           <div class="list-item-head">
@@ -6394,6 +6505,7 @@
           <div class="list-item-meta">${esc(l.address || '—')}</div>
           <div class="list-item-meta">${esc(l.phone || 'без телефону')} · ${Object.keys(l.prices || {}).length} послуг${subLabels ? ' · ' + esc(subLabels + more) : ''}</div>
           <div class="list-item-meta">${esc(sch)}</div>
+          ${compHtml}
           <div class="list-item-actions">
             <button type="button" class="btn-small" data-edit-loc="${l.id}">Змінити</button>
             <button type="button" class="btn-small" data-edit-sch="${l.id}">Графік</button>

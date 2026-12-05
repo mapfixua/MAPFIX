@@ -339,7 +339,7 @@ function checkSeoLanding() {
       const locs = [kots, twin, outside, hoursOnly];
       const data = { masterCatalog: catalog, mockLocations: locs };
       const graph = seo.jsonLdGraph(seo.buildSeo({ loc: 'kots-nails' }, data), { loc: 'kots-nails' }, data);
-      const biz = graph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+      const biz = graph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
       const crumb = graph['@graph'].find((node) => node['@type'] === 'BreadcrumbList');
       const bizJson = JSON.stringify(biz);
       const hoursGraph = seo.jsonLdGraph(
@@ -347,19 +347,19 @@ function checkSeoLanding() {
         { loc: 'hours-only' },
         { masterCatalog: catalog, mockLocations: [hoursOnly] }
       );
-      const hoursBiz = hoursGraph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+      const hoursBiz = hoursGraph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
       const photoGraph = seo.jsonLdGraph(
         seo.buildSeo({ loc: 'with-photo' }, { masterCatalog: catalog, mockLocations: [withPhoto, twin, outside] }),
         { loc: 'with-photo' },
         { masterCatalog: catalog, mockLocations: [withPhoto, twin, outside] }
       );
-      const photoBiz = photoGraph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+      const photoBiz = photoGraph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
       const iconGraph = seo.jsonLdGraph(
         seo.buildSeo({ loc: 'icon-only' }, { masterCatalog: catalog, mockLocations: [iconOnly] }),
         { loc: 'icon-only' },
         { masterCatalog: catalog, mockLocations: [iconOnly] }
       );
-      const iconBiz = iconGraph['@graph'].find((node) => node['@type'] === 'LocalBusiness');
+      const iconBiz = iconGraph['@graph'].find((node) => String(node['@id'] || '').endsWith('#biz'));
       const lone = { ...kots, id: 'lone', reviews: [], reviewsCount: 0 };
       const loneGraph = seo.jsonLdGraph(
         seo.buildSeo({ loc: 'lone' }, { masterCatalog: catalog, mockLocations: [lone] }),
@@ -586,7 +586,7 @@ function checkSeoLanding() {
         !hub.html.includes('/p/c') &&
         cat.html.includes('Краса у Коцюбинському') &&
         cat.html.includes('ItemList') &&
-        cat.html.includes('LocalBusiness') &&
+        /"@type":"(LocalBusiness|BeautySalon)"/.test(cat.html) &&
         cat.html.includes('/register') &&
         !cat.html.includes('Test salon') &&
         empty.noindex === true &&

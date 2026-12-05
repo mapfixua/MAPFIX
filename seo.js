@@ -466,6 +466,7 @@ function areaServiceContent(seo, landing, listing) {
       q: `Як швидко знайти: ${lower} ${whereFind}?`,
       a: `Відкрийте цю сторінку або карту Mapfix з фільтром «${name}», оберіть найближчого майстра й зателефонуйте з картки. ${countSentence}`,
     },
+    ...naturalFaqRows({ name, where, list: listing.filtered, topicKey: priceTopicKey(landing) }),
     {
       q: 'Скільки коштують послуги?',
       a: priceAnswer,
@@ -476,6 +477,84 @@ function areaServiceContent(seo, landing, listing) {
     },
   ];
   return { intro, faq };
+}
+
+/** «Novix (вулиця Пономарьова, 2, +380…)» for FAQ answers. Real card data only. */
+function faqCardMention(loc, extra) {
+  const name = tidyCardTitle(loc?.title) || String(loc?.title || '').trim();
+  if (!name) return '';
+  const bits = [];
+  const address = String(loc?.address || '')
+    .split(',')
+    .slice(0, 2)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(', ');
+  if (address) bits.push(address);
+  if (hasPublicPhone(loc)) bits.push(String(loc.phone).trim());
+  if (extra) bits.push(extra);
+  return bits.length ? `${name} (${bits.join(', ')})` : name;
+}
+
+function faqJoinList(items) {
+  if (items.length <= 1) return items[0] || '';
+  return `${items.slice(0, -1).join('; ')} та ${items[items.length - 1]}`;
+}
+
+/**
+ * Conversational questions people ask an AI search: «Сантехнік у Коцюбинському: до кого звернутися?»,
+ * «Де у Коцюбинському замовити ремонт дрібної побутової техніки?». Answers name real cards only;
+ * no rows when the page has no cards.
+ */
+function naturalFaqRows({ name, where, list, topicKey = '' } = {}) {
+  const cards = (Array.isArray(list) ? list : []).filter((loc) => loc && loc.title && !locationIsDiscreet(loc));
+  if (!cards.length || !name) return [];
+  const rows = [];
+  const claimedFirst = cards
+    .slice()
+    .sort((a, b) => Number(Boolean(b.providerId)) - Number(Boolean(a.providerId)));
+  const top = claimedFirst.slice(0, 3).map((loc) => faqCardMention(loc)).filter(Boolean);
+  if (top.length) {
+    const more = cards.length > top.length ? ` Усього на Mapfix ${cards.length} ${placesWord(cards.length)}, повний список нижче.` : '';
+    rows.push({
+      q: `${name} ${where}: до кого звернутися?`,
+      a: `Наприклад: ${faqJoinList(top)}.${more} Телефонуйте напряму, Mapfix не бере комісії.`,
+    });
+  }
+  // Services named on the cards themselves (price lists), most common first.
+  // Same topic filter as the visible price block, so a phones page never asks about Windows installs.
+  // Only pages with a keyword topic (repair services): a plumber page must not ask about «майстер на годину».
+  const topic = topicKey ? PRICE_TOPICS[topicKey] || null : null;
+  if (!topic) return rows;
+  const byService = new Map();
+  for (const loc of cards) {
+    const prices = loc.prices && typeof loc.prices === 'object' && !Array.isArray(loc.prices) ? loc.prices : {};
+    for (const [rawName, rawPrice] of Object.entries(prices)) {
+      const service = String(rawName || '').replace(/\s+/g, ' ').trim();
+      if (service.length < 4 || service.length > 70 || isDiscreetServiceName(service)) continue;
+      if (!topic.test(service)) continue;
+      const key = service.toLowerCase();
+      if (key === String(name).toLowerCase()) continue;
+      if (!byService.has(key)) byService.set(key, { service, cards: [] });
+      const entry = byService.get(key);
+      if (!entry.cards.some((row) => row.loc.id === loc.id)) entry.cards.push({ loc, price: priceValueUah(rawPrice) });
+    }
+  }
+  const services = [...byService.values()]
+    .sort((a, b) => b.cards.length - a.cards.length || a.service.localeCompare(b.service, 'uk'))
+    .slice(0, 2);
+  for (const entry of services) {
+    const mentions = entry.cards
+      .slice(0, 3)
+      .map(({ loc, price }) => faqCardMention(loc, price ? `від ${formatUah(price)}` : ''))
+      .filter(Boolean);
+    if (!mentions.length) continue;
+    rows.push({
+      q: `${entry.service} ${where}: де зробити?`,
+      a: `Послугу «${entry.service}» на Mapfix вказали: ${faqJoinList(mentions)}. Перед візитом уточніть деталі телефоном.`,
+    });
+  }
+  return rows;
 }
 
 const DEFAULT_SEO = {
@@ -1414,21 +1493,109 @@ function workingHourEntries(text) {
     .filter(Boolean);
 }
 
+const WEEK_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** «Пн-Пт» → Monday…Friday; «Сб» → Saturday. */
+function weekdayNames(label) {
+  const parts = String(label || '')
+    .split(/\s*[-–—]\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 2) {
+    const from = WEEK_ORDER.indexOf(weekdayName(parts[0]));
+    const to = WEEK_ORDER.indexOf(weekdayName(parts[1]));
+    if (from >= 0 && to >= 0) {
+      const days = [];
+      for (let i = from; ; i = (i + 1) % 7) {
+        days.push(WEEK_ORDER[i]);
+        if (i === to || days.length >= 7) break;
+      }
+      return days;
+    }
+  }
+  const day = weekdayName(label);
+  return day ? [day] : [];
+}
+
 function specsFromRows(rows) {
   const specs = [];
   for (const [dayLabel, hours] of rows) {
-    const day = weekdayName(dayLabel);
-    if (!day) continue;
+    const days = weekdayNames(dayLabel);
+    if (!days.length) continue;
     for (const range of hourRanges(hours)) {
       specs.push({
         '@type': 'OpeningHoursSpecification',
-        dayOfWeek: day,
+        dayOfWeek: days.length === 1 ? days[0] : days,
         opens: range.opens,
         closes: range.closes,
       });
     }
   }
   return specs;
+}
+
+/** schema.org subtype by catalog category (and a few subcategories). */
+const SCHEMA_TYPE_BY_SUB = {
+  'home/plumber': 'Plumber',
+  'home/electrician': 'Electrician',
+  'home/locksmith': 'Locksmith',
+  'beauty/hair': 'HairSalon',
+  'beauty/barber': 'HairSalon',
+  'beauty/nails': 'NailSalon',
+  'auto/tyres': 'AutoRepair',
+  'auto/wash': 'AutoWash',
+  'pets/vet': 'VeterinaryCare',
+  'medical/dentistry': 'Dentist',
+  'sport/fitness': 'ExerciseGym',
+};
+const SCHEMA_TYPE_BY_CAT = {
+  auto: 'AutoRepair',
+  beauty: 'BeautySalon',
+  home: 'HomeAndConstructionBusiness',
+  furniture: 'HomeAndConstructionBusiness',
+  medical: 'MedicalBusiness',
+  food: 'FoodEstablishment',
+  sport: 'SportsActivityLocation',
+};
+
+function schemaBusinessType(loc) {
+  const subs = Array.isArray(loc?.subcats) ? loc.subcats : [];
+  if (subs.length === 1) {
+    const hit = SCHEMA_TYPE_BY_SUB[`${loc.cat}/${subs[0]}`];
+    if (hit) return hit;
+  }
+  return SCHEMA_TYPE_BY_CAT[loc?.cat] || 'LocalBusiness';
+}
+
+/** Offers from the card's own price list. Prices only where a number is written. */
+function businessOffers(loc) {
+  const prices = loc?.prices && typeof loc.prices === 'object' && !Array.isArray(loc.prices) ? loc.prices : {};
+  const offers = [];
+  const values = [];
+  for (const [rawName, rawPrice] of Object.entries(prices)) {
+    const name = String(rawName || '').replace(/\s+/g, ' ').trim();
+    if (!name || name.length > 120 || isDiscreetServiceName(name)) continue;
+    const offer = { '@type': 'Offer', itemOffered: { '@type': 'Service', name } };
+    const value = priceValueUah(rawPrice);
+    if (value != null && value > 0) {
+      values.push(value);
+      if (/^\s*від(?:\s|\d|$)/i.test(String(rawPrice))) {
+        offer.priceSpecification = { '@type': 'PriceSpecification', minPrice: value, priceCurrency: 'UAH' };
+      } else {
+        offer.price = value;
+        offer.priceCurrency = 'UAH';
+      }
+    }
+    offers.push(offer);
+    if (offers.length >= 40) break;
+  }
+  let priceRange = '';
+  if (values.length) {
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    priceRange = min === max ? `${min} UAH` : `${min}–${max} UAH`;
+  }
+  return { offers, priceRange };
 }
 
 function openingHoursSpecification(loc) {
@@ -1506,13 +1673,17 @@ function jsonLdGraph(seo, landing, data) {
     const loc = (data?.mockLocations || []).find((l) => l && l.id === landing.loc);
     if (loc) {
       const node = {
-        '@type': 'LocalBusiness',
+        '@type': schemaBusinessType(loc),
         '@id': `${base}/p/${encodeURIComponent(loc.id)}#biz`,
         name: tidyCardTitle(loc.title) || loc.title,
         url: seo.url,
         address: postalAddressFor(loc, loc.address || undefined),
+        areaServed: { '@type': 'City', name: addressLocalityFor(loc) },
       };
       if (loc.phone) node.telephone = loc.phone;
+      const { offers, priceRange } = businessOffers(loc);
+      if (priceRange) node.priceRange = priceRange;
+      if (offers.length) node.makesOffer = offers;
       const about = clipMeta(publicCardText(loc, catalog), 300);
       if (about) node.description = about;
       const photo = businessPhotoUrl(loc);
@@ -2361,19 +2532,14 @@ function phoneHref(phone) {
 function localBusinessNode(loc, catalog) {
   const base = siteBaseUrl();
   const node = {
-    '@type': 'LocalBusiness',
+    '@type': schemaBusinessType(loc),
     name: String(loc.title || 'Майстер'),
     url: `${base}/p/${encodeURIComponent(loc.id)}`,
   };
   const phone = String(loc.phone || '').trim();
   if (phone) node.telephone = phone;
   if (loc.address) {
-    node.address = {
-      '@type': 'PostalAddress',
-      streetAddress: String(loc.address),
-      addressLocality: 'Коцюбинське',
-      addressCountry: 'UA',
-    };
+    node.address = postalAddressFor(loc, String(loc.address));
   }
   const lat = Number(loc.lat);
   const lng = Number(loc.lng);
@@ -3344,6 +3510,8 @@ module.exports = {
   PRIORITY_SUBS,
   MIN_AREA_LISTING,
   areaServiceContent,
+  __naturalFaqRows: naturalFaqRows,
+  schemaBusinessType,
   parseLanding,
   canonicalPath,
   canonicalUrl,

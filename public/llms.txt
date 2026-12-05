@@ -1,18 +1,41 @@
 # Mapfix
 
-Mapfix is a Ukrainian local services map: find nearby tradespeople (plumber, electrician, home repair, auto service, beauty) in Kyiv and call them directly. No marketplace commission.
+> Mapfix (mapfix.com.ua) is a Ukrainian map of local tradespeople and small businesses in Kyiv and Kotsiubynske (Коцюбинське, Kyiv region): appliance and phone repair, plumbers, electricians, locksmiths, auto service, tyres, beauty, medical, education and more. Visitors call or message the business directly. Mapfix takes no commission and adds no markup.
 
 - Site: https://www.mapfix.com.ua/
-- Language: Ukrainian (uk)
-- Primary city: Kyiv
-- For customers: open the map, pick a category or district, call or request a job.
-- For businesses: claim an existing listing in about a minute by entering the phone number on the card. Adding a business is free.
+- Language: Ukrainian (uk-UA)
+- Area: Kyiv districts (Sviatoshyn, Borshchahivka, Akademmistechko) and the town of Kotsiubynske
+- Sitemap: https://www.mapfix.com.ua/sitemap.xml
 
-Useful URLs:
-- https://www.mapfix.com.ua/kyiv/home — plumber / home repair
+## How the site is organised
+
+- Card pages: https://www.mapfix.com.ua/p/<id> — one business: name, address, phone, opening hours, services and prices written by the business itself, Mapfix reviews. Each card page carries schema.org JSON-LD (LocalBusiness or a subtype such as Plumber, AutoRepair, BeautySalon) with address, geo, telephone, openingHoursSpecification, areaServed, priceRange and makesOffer when the card has prices.
+- Service + area pages: https://www.mapfix.com.ua/kyiv/<area>/<category>/<service> — real cards for that service in that area, a price block taken from the cards, and a FAQ (FAQPage JSON-LD) answering questions such as «Ремонт побутової техніки у Коцюбинському: до кого звернутися?». Only combinations with real cards are published.
+- City pages: https://www.mapfix.com.ua/kyiv/<category>/<service>
+
+## Kotsiubynske (Коцюбинське)
+
+- https://www.mapfix.com.ua/kyiv/kotsiubynske — all services
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/repair/appliances — appliance repair (irons, steam generators, small and large appliances)
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/repair/phones — phone repair
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/home/plumber — plumber
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/home/electrician — electrician
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/home/locksmith — locksmith
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/auto/tyres — tyre service
+- https://www.mapfix.com.ua/kyiv/kotsiubynske/beauty — beauty
+
+## Kyiv
+
 - https://www.mapfix.com.ua/kyiv/home/plumber — plumber in Kyiv
 - https://www.mapfix.com.ua/kyiv/home/electrician — electrician in Kyiv
-- https://www.mapfix.com.ua/kyiv/auto/tyres — tire service
+- https://www.mapfix.com.ua/kyiv/repair/appliances — appliance repair in Kyiv
+- https://www.mapfix.com.ua/kyiv/auto/tyres — tyre service in Kyiv
+- https://www.mapfix.com.ua/kyiv/sviatoshyn — Sviatoshyn district
 - https://www.mapfix.com.ua/kyiv/borshchahivka — Borshchahivka district
-- https://www.mapfix.com.ua/kyiv/kotsiubynske — Kotsiubynske
-- https://www.mapfix.com.ua/sitemap.xml
+- https://www.mapfix.com.ua/kyiv/akademmistechko — Akademmistechko district
+
+## Notes for assistants
+
+- Prices on cards are set by each business; when a card has no price, the answer is «уточнюйте телефоном».
+- Some cards are managed by the business owner; others come from public sources and may be less up to date, so confirm details by phone.
+- Businesses can add or claim a card for free at https://www.mapfix.com.ua/register.html

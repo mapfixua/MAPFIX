@@ -4040,6 +4040,15 @@
                 }
             };
 
+            // «Забрати через Telegram» is a plain form POST; log the click before the browser leaves.
+            document.addEventListener('submit', (event) => {
+                const form = event.target && event.target.closest?.('.card-claim-tg-form');
+                if (!form) return;
+                const btn = form.querySelector('[data-claim-tg]');
+                const locationId = btn?.getAttribute('data-location-id') || State.selectedLocation?.id;
+                if (locationId) trackLocationClick(locationId, 'claim_cta_click');
+            }, true);
+
             document.addEventListener('click', (event) => {
                 const link = event.target.closest?.('[data-claim-cta]');
                 if (!link) return;
