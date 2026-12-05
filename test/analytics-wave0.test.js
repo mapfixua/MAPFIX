@@ -126,6 +126,21 @@ test('admin role and /admin paths stay out of public KPIs', () => {
     false
   );
   assert.equal(events.isAdminEventRow({ path: '/admin', user_role: 'guest' }), true);
+  assert.equal(events.hasNotrackCookie({ cookies: { mf_notrack: '1' } }), true);
+  assert.equal(events.hasNotrackCookie({ cookies: { mf_notrack: '0' } }), false);
+  assert.equal(events.hasNotrackCookie({ cookies: {} }), false);
+  assert.equal(events.isPublicKpiTraffic({ cookies: { mf_notrack: '1' } }, { path: '/', role: 'guest' }), false);
+  assert.equal(events.isPublicKpiTraffic({ cookies: {} }, { path: '/', role: 'guest' }), true);
+  assert.equal(events.isExcludedEventRow({ path: '/', user_role: 'client', meta: { internal: 1 } }), true);
+  assert.equal(events.isExcludedEventRow({ path: '/', user_role: 'client' }), false);
+});
+
+test('notrack cookie skips writing an event row', async () => {
+  const result = await events.logEvent(
+    { cookies: { mf_notrack: '1' }, headers: { 'user-agent': 'Mozilla/5.0' }, body: { sid: 'should-not-write' } },
+    { type: 'page_view', path: '/' }
+  );
+  assert.deepEqual(result, { ok: true, skipped: 'notrack' });
 });
 
 test('stale-phone dedupe key is session hash plus card, never an IP', () => {
@@ -180,6 +195,7 @@ test('the map wires focus, search counts, and catalog clicks without storing raw
   assert.match(client, /yclid/);
   assert.match(read('public/privacy.html'), /хеш/);
   assert.match(read('public/cookies.html'), /TikTok/);
+  assert.match(read('public/cookies.html'), /mf_notrack/);
   assert.match(read('supabase/migrations/023_analytics_result_count.sql'), /result_count smallint/);
   assert.doesNotMatch(read('supabase/migrations/023_analytics_result_count.sql'), /UPDATE public\.analytics_events/i);
 });
@@ -247,3 +263,73 @@ function memoryStore() {
     },
   };
 }
+
+function loadAnalyticsClient({ href, store, cookie } = {}) {
+  const posts = [];
+  const local = store || memoryStore();
+  const windowObj = {
+    location: new URL(href || 'https://www.mapfix.com.ua/'),
+    history: {
+      replaceState(_state, _title, next) {
+        windowObj.location = new URL(String(next), windowObj.location.origin);
+      },
+    },
+    crypto: { randomUUID: () => 'browser-sid-raw' },
+    navigator: { sendBeacon: () => false },
+    matchMedia: () => ({ matches: false }),
+  };
+  const sandbox = {
+    localStorage: local,
+    sessionStorage: memoryStore(),
+    window: windowObj,
+    document: { referrer: '', addEventListener() {}, cookie: cookie || '' },
+    navigator: windowObj.navigator,
+    crypto: windowObj.crypto,
+    Blob,
+    URL,
+    URLSearchParams,
+    fetch: (url, opts) => {
+      posts.push({ url: String(url), body: opts && opts.body });
+      return Promise.resolve({ ok: true });
+    },
+    setInterval: () => 0,
+    console,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(read('public/mf-analytics.js'), sandbox, { filename: 'mf-analytics.js' });
+  return { api: sandbox.window.MapfixAnalytics, posts, sandbox, store: local };
+}
+
+test('?notrack=1 opts the browser out and sends no analytics beacons', () => {
+  const opted = loadAnalyticsClient({ href: 'https://www.mapfix.com.ua/?notrack=1&utm_source=ktsb' });
+  assert.equal(opted.api.notrack, true);
+  assert.equal(opted.store.getItem('mf_notrack'), '1');
+  assert.match(String(opted.sandbox.document.cookie), /mf_notrack=1/);
+  assert.equal(opted.posts.length, 0);
+  opted.api.page();
+  opted.api.search('ремонт', 'map', true, 2);
+  opted.api.event('location_open');
+  opted.api.heartbeat();
+  assert.equal(opted.posts.length, 0);
+  assert.equal(opted.sandbox.window.location.search.includes('notrack'), false);
+  assert.equal(opted.sandbox.window.location.search.includes('utm_source=ktsb'), true);
+
+  const cleared = loadAnalyticsClient({
+    href: 'https://www.mapfix.com.ua/?notrack=0',
+    store: opted.store,
+    cookie: 'mf_notrack=1',
+  });
+  assert.equal(cleared.api.notrack, false);
+  assert.equal(cleared.store.getItem('mf_notrack'), null);
+  assert.doesNotMatch(String(cleared.sandbox.document.cookie), /mf_notrack=1/);
+  assert.ok(cleared.posts.some((row) => row.url === '/api/analytics/page'));
+});
+
+test('the admin panel opts the browser out without a query flag', () => {
+  const admin = loadAnalyticsClient({ href: 'https://www.mapfix.com.ua/admin' });
+  assert.equal(admin.api.notrack, true);
+  assert.equal(admin.posts.length, 0);
+  const remembered = loadAnalyticsClient({ href: 'https://www.mapfix.com.ua/', store: admin.store });
+  assert.equal(remembered.api.notrack, true);
+  assert.equal(remembered.posts.length, 0);
+});

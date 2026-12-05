@@ -9,6 +9,8 @@
  *   without UTM does not replace it
  * - localStorage `mf_visit_day` — last page_view day in Europe/Kyiv (YYYY-MM-DD)
  * - localStorage `mf_recent` — up to 8 recently opened cards
+ * - localStorage + cookie `mf_notrack` — opt out of analytics; set with ?notrack=1,
+ *   cleared with ?notrack=0. Also set automatically on the admin panel.
  */
 (function () {
   try {
@@ -20,6 +22,8 @@
     var REF_KEY = 'mf_ref';
     var VISIT_KEY = 'mf_visit_day';
     var RECENT_KEY = 'mf_recent';
+    var NOTRACK_KEY = 'mf_notrack';
+    var NOTRACK_MAX_AGE = 63072000;
     var FIRST_MS = 30 * 24 * 60 * 60 * 1000;
     var CLICK_KEYS = ['fbclid', 'gclid', 'ttclid', 'yclid'];
     var TRACK_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].concat(CLICK_KEYS);
@@ -32,7 +36,83 @@
       localStorage.setItem(SID_KEY, sid);
     }
 
+    function pathNow() {
+      return window.location.pathname || '/';
+    }
+
+    function isAdminPath(path) {
+      var pathOnly = String(path || pathNow()).split('?')[0].split('#')[0];
+      return pathOnly === '/admin' || pathOnly === '/admin.html' || pathOnly.indexOf('/admin/') === 0;
+    }
+
+    function readNotrackCookie() {
+      try {
+        var parts = String(document.cookie || '').split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var part = parts[i].trim();
+          if (part === NOTRACK_KEY + '=1') return true;
+          if (part.indexOf(NOTRACK_KEY + '=') === 0) return false;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function writeNotrackCookie(on) {
+      try {
+        var value = on
+          ? NOTRACK_KEY + '=1; Max-Age=' + NOTRACK_MAX_AGE + '; Path=/; SameSite=Lax'
+          : NOTRACK_KEY + '=; Max-Age=0; Path=/; SameSite=Lax';
+        if (window.location && window.location.protocol === 'https:') value += '; Secure';
+        document.cookie = value;
+      } catch (_) {}
+    }
+
+    function readNotrackStorage() {
+      try {
+        return localStorage.getItem(NOTRACK_KEY) === '1';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function writeNotrackStorage(on) {
+      try {
+        if (on) localStorage.setItem(NOTRACK_KEY, '1');
+        else localStorage.removeItem(NOTRACK_KEY);
+      } catch (_) {}
+    }
+
+    function setNotrack(on) {
+      notrack = !!on;
+      writeNotrackStorage(notrack);
+      writeNotrackCookie(notrack);
+      if (window.MapfixAnalytics) window.MapfixAnalytics.notrack = notrack;
+    }
+
+    function applyNotrackParam() {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        if (!params.has('notrack')) return false;
+        var raw = String(params.get('notrack') || '').trim().toLowerCase();
+        if (raw === '1' || raw === 'true' || raw === 'yes') setNotrack(true);
+        else if (raw === '0' || raw === 'false' || raw === 'no') setNotrack(false);
+        params.delete('notrack');
+        var search = params.toString();
+        var next = (window.location.pathname || '/') + (search ? '?' + search : '') + (window.location.hash || '');
+        if (window.history && window.history.replaceState) window.history.replaceState({}, '', next);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    var notrack = false;
+    var notrackParam = applyNotrackParam();
+    if (isAdminPath()) setNotrack(true);
+    else if (!notrackParam && (readNotrackStorage() || readNotrackCookie())) setNotrack(true);
+
     function post(url, body) {
+      if (notrack) return;
       try {
         var payload = JSON.stringify(body);
         if (navigator.sendBeacon) {
@@ -213,10 +293,6 @@
       }
     }
 
-    function pathNow() {
-      return window.location.pathname || '/';
-    }
-
     function kyivDayKey(date) {
       var zones = ['Europe/Kyiv', 'Europe/Kiev'];
       for (var i = 0; i < zones.length; i++) {
@@ -320,6 +396,8 @@
 
     window.MapfixAnalytics = {
       sid: sid,
+      notrack: notrack,
+      setNotrack: setNotrack,
       context: context,
       withTracking: withTracking,
       readRecent: readRecent,

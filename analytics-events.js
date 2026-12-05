@@ -154,6 +154,45 @@ function isAdminEventRow(row) {
   return isAdminTraffic({ path: row?.path, role: row?.user_role });
 }
 
+const NOTRACK_COOKIE = 'mf_notrack';
+const NOTRACK_MAX_AGE_MS = 63072000 * 1000;
+
+function hasNotrackCookie(req) {
+  const v = String(req?.cookies?.[NOTRACK_COOKIE] ?? '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
+function notrackCookieOptions() {
+  return {
+    httpOnly: false,
+    secure: process.env.NODE_ENV === 'production' || !!process.env.VERCEL,
+    sameSite: 'lax',
+    maxAge: NOTRACK_MAX_AGE_MS,
+    path: '/',
+  };
+}
+
+function setNotrackCookie(res) {
+  if (!res || typeof res.cookie !== 'function') return;
+  res.cookie(NOTRACK_COOKIE, '1', notrackCookieOptions());
+}
+
+function isInternalMeta(row) {
+  const meta = row?.meta;
+  if (!meta || typeof meta !== 'object') return false;
+  return meta.internal === 1 || meta.internal === true || meta.notrack === 1 || meta.notrack === true;
+}
+
+/** Admin paths/roles, opted-out browsers, or rows marked internal. */
+function isExcludedEventRow(row) {
+  return isAdminEventRow(row) || isInternalMeta(row);
+}
+
+function isPublicKpiTraffic(req, { path, role } = {}) {
+  if (hasNotrackCookie(req)) return false;
+  return !isAdminTraffic({ path, role });
+}
+
 function parseResultCount(value) {
   if (value == null || value === '') return null;
   const n = Number(value);
@@ -479,6 +518,7 @@ async function insertEventRow(row) {
  */
 async function logEvent(req, opts = {}) {
   try {
+    if (hasNotrackCookie(req)) return { ok: true, skipped: 'notrack' };
     const prepared = prepareEventRow(req, opts);
     if (!prepared.ok) return prepared;
     const row = await attachDimensions(prepared.row, opts);
@@ -867,7 +907,7 @@ async function sessionSourcesFor(sessionIds, to) {
 }
 
 
-/** Count view/call events for one card since a timestamp. Bots never reach the table. Admin traffic is ignored. */
+/** Count view/call events for one card since a timestamp. Bots never reach the table. Admin and opted-out traffic is ignored. */
 async function countLocationEvents(locationId, { since, types = ['view', 'call'] } = {}) {
   const id = String(locationId || '').trim();
   const out = { views: 0, calls: 0, available: false };
@@ -890,7 +930,7 @@ async function countLocationEvents(locationId, { since, types = ['view', 'call']
     }
     out.available = true;
     for (const row of data || []) {
-      if (isAdminEventRow(row)) continue;
+      if (isExcludedEventRow(row)) continue;
       if (row.event_type === 'view') out.views += 1;
       else if (row.event_type === 'call') out.calls += 1;
     }
@@ -928,7 +968,7 @@ async function countEventsByType({ types, from = null, to = null, locationIds = 
     }
     const allow = ids && ids.length > 200 ? new Set(ids) : null;
     for (const row of pages) {
-      if (isAdminEventRow(row)) continue;
+      if (isExcludedEventRow(row)) continue;
       if (allow && !allow.has(String(row.location_id || ''))) continue;
       if (Object.prototype.hasOwnProperty.call(counts, row.event_type)) counts[row.event_type] += 1;
     }
@@ -957,6 +997,12 @@ module.exports = {
   clickNetFromUtm,
   isAdminTraffic,
   isAdminEventRow,
+  isExcludedEventRow,
+  isInternalMeta,
+  isPublicKpiTraffic,
+  hasNotrackCookie,
+  setNotrackCookie,
+  NOTRACK_COOKIE,
   parseResultCount,
   normalizeSearchSource,
   normalizeReportReason,
