@@ -523,15 +523,16 @@ function naturalFaqRows({ name, where, list, topicKey = '' } = {}) {
   }
   // Services named on the cards themselves (price lists), most common first.
   // Same topic filter as the visible price block, so a phones page never asks about Windows installs.
-  if (!topicKey) return rows;
-  const topic = PRICE_TOPICS[topicKey] || null;
+  // Only pages with a keyword topic (repair services): a plumber page must not ask about «майстер на годину».
+  const topic = topicKey ? PRICE_TOPICS[topicKey] || null : null;
+  if (!topic) return rows;
   const byService = new Map();
   for (const loc of cards) {
     const prices = loc.prices && typeof loc.prices === 'object' && !Array.isArray(loc.prices) ? loc.prices : {};
     for (const [rawName, rawPrice] of Object.entries(prices)) {
       const service = String(rawName || '').replace(/\s+/g, ' ').trim();
       if (service.length < 4 || service.length > 70 || isDiscreetServiceName(service)) continue;
-      if (topic && !topic.test(service)) continue;
+      if (!topic.test(service)) continue;
       const key = service.toLowerCase();
       if (key === String(name).toLowerCase()) continue;
       if (!byService.has(key)) byService.set(key, { service, cards: [] });
