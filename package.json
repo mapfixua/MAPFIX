@@ -11,6 +11,8 @@
     "db:sync": "node scripts/sync-database.js",
     "db:verify": "node scripts/verify-database-schema.js",
     "db:harden": "node scripts/apply-security-hardening.js",
+    "backup:export": "node scripts/export-data.js",
+    "backup:restore": "node scripts/restore-data.js",
     "test": "node --test test/*.test.js",
     "import:places": "node scripts/import-places.js",
     "import:wave-a": "node scripts/import-places-v2.js --wave A",

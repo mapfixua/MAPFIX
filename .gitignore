@@ -10,3 +10,4 @@ reports/
 imports/*.preview.json
 .vercel
 .test-cookies.txt
+backups/
