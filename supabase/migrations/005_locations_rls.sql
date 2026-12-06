@@ -1,3 +1,4 @@
+-- SUPERSEDED. Do not run this file after 014 or 029: it opens locations to every role.
 -- Allow Mapfix server (anon / service key) to read/write locations
 -- Run in Supabase SQL Editor after 004_locations_table.sql
 

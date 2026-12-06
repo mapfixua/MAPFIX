@@ -19,6 +19,7 @@ const {
   approvable,
 } = require('../import-candidates-store.js');
 const { selectPublishable } = require('../places-publish.js');
+const { clientError, logError } = require('../http-errors.js');
 
 function migrationHint(message) {
   const text = String(message || '');
@@ -28,7 +29,7 @@ function migrationHint(message) {
   if (/import_runs|import_candidates|places_response_cache|schema cache|does not exist|Could not find the table/i.test(text)) {
     return 'Застосуйте міграцію supabase/migrations/022_places_import_chunks_and_rls.sql у Supabase SQL editor.';
   }
-  return text.slice(0, 300);
+  return '';
 }
 
 function requireServiceRole(res) {
@@ -68,7 +69,7 @@ function mountPlacesV2Admin(app, deps) {
         note: 'One Text Search per target per tile. Place Details run only for listings that pass OPERATIONAL, the Kyiv+Коцюбинське polygon, userRatingCount >= 1, and (for bakeries) the bakery filter, and that are not an exact place_id duplicate. Caps default to 800 Text Search and 800 Details per run.',
       });
     } catch (err) {
-      res.status(400).json({ error: err.message || 'Невідома хвиля' });
+      clientError(res, 400, err, 'Невідома хвиля', 'places-v2-plan');
     }
   });
 
@@ -84,7 +85,7 @@ function mountPlacesV2Admin(app, deps) {
       }
       res.json({ ok: true, candidates: listed.rows });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Не вдалося прочитати чергу' });
+      clientError(res, 500, err, 'Не вдалося прочитати чергу', 'places-v2-candidates');
     }
   });
 
@@ -233,7 +234,7 @@ function mountPlacesV2Admin(app, deps) {
       if (!updated.ok) return res.status(500).json({ error: updated.error?.message || 'Помилка' });
       res.json({ ok: true, candidate: updated.row });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Помилка' });
+      clientError(res, 500, err, 'Помилка', 'places-v2');
     }
   });
 
@@ -252,7 +253,7 @@ function mountPlacesV2Admin(app, deps) {
       if (!updated.ok) return res.status(500).json({ error: updated.error?.message || 'Помилка' });
       res.json({ ok: true, candidate: updated.row });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Помилка' });
+      clientError(res, 500, err, 'Помилка', 'places-v2');
     }
   });
 
@@ -265,7 +266,7 @@ function mountPlacesV2Admin(app, deps) {
       if (!result.ok) return res.status(500).json({ error: result.error?.message || 'Помилка' });
       res.json({ ok: true, approved: result.approved, considered: result.considered });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Помилка' });
+      clientError(res, 500, err, 'Помилка', 'places-v2');
     }
   });
 
@@ -300,7 +301,7 @@ function mountPlacesV2Admin(app, deps) {
       });
     } catch (err) {
       console.error('[POST /api/admin/places-v2/publish]', err.message);
-      res.status(500).json({ error: err.message || 'Публікація не виконана' });
+      clientError(res, 500, err, 'Публікація не виконана', 'places-v2-publish');
     }
   });
 }

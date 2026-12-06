@@ -32,6 +32,20 @@ if (!supabaseUrl || !supabaseKey) {
   console.warn('[supabase] Задайте VITE_SUPABASE_URL та VITE_SUPABASE_ANON_KEY у .env');
 }
 
+if (
+  (process.env.VERCEL || process.env.NODE_ENV === 'production') &&
+  !process.env.SUPABASE_SERVICE_ROLE_KEY
+) {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      tag: 'supabase',
+      message:
+        'SUPABASE_SERVICE_ROLE_KEY is not set. The server is falling back to the anon key, so private writes will fail.',
+    })
+  );
+}
+
 const supabaseClient = createClient(supabaseUrl, supabaseKey);
 
 /**

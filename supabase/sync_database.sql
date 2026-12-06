@@ -183,27 +183,29 @@ COMMENT ON TABLE locations IS 'Mapfix map points; sync from data.json / import s
 
 ALTER TABLE locations ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE public.locations ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE public.locations ADD COLUMN IF NOT EXISTS deleted_reason text;
+
 DROP POLICY IF EXISTS "locations_select_all" ON locations;
 DROP POLICY IF EXISTS "locations_insert_all" ON locations;
 DROP POLICY IF EXISTS "locations_update_all" ON locations;
 DROP POLICY IF EXISTS "locations_delete_all" ON locations;
+DROP POLICY IF EXISTS "locations_anon_select" ON public.locations;
+DROP POLICY IF EXISTS "locations_public_select" ON public.locations;
+DROP POLICY IF EXISTS "locations_service_all" ON public.locations;
 
-CREATE POLICY "locations_select_all"
-  ON locations FOR SELECT
-  USING (true);
+-- Live cards only. Trashed rows and writes stay on service_role (migration 029).
+CREATE POLICY "locations_public_select"
+  ON public.locations FOR SELECT
+  USING (deleted_at IS NULL);
 
-CREATE POLICY "locations_insert_all"
-  ON locations FOR INSERT
-  WITH CHECK (true);
-
-CREATE POLICY "locations_update_all"
-  ON locations FOR UPDATE
+CREATE POLICY "locations_service_all"
+  ON public.locations FOR ALL
+  TO service_role
   USING (true)
   WITH CHECK (true);
 
-CREATE POLICY "locations_delete_all"
-  ON locations FOR DELETE
-  USING (true);
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.locations FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4b. PROVIDER PROFILES — company name / phone / catalog prefs (Vercel-safe)
@@ -228,28 +230,14 @@ DROP POLICY IF EXISTS "provider_profiles_update_all" ON provider_profiles;
 DROP POLICY IF EXISTS "provider_profiles_delete_all" ON provider_profiles;
 DROP POLICY IF EXISTS "provider_profiles_service_all" ON provider_profiles;
 
-CREATE POLICY "provider_profiles_select_all"
-  ON provider_profiles FOR SELECT
-  USING (true);
-
-CREATE POLICY "provider_profiles_insert_all"
-  ON provider_profiles FOR INSERT
-  WITH CHECK (true);
-
-CREATE POLICY "provider_profiles_update_all"
-  ON provider_profiles FOR UPDATE
-  USING (true)
-  WITH CHECK (true);
-
-CREATE POLICY "provider_profiles_delete_all"
-  ON provider_profiles FOR DELETE
-  USING (true);
-
 CREATE POLICY "provider_profiles_service_all"
   ON provider_profiles FOR ALL
   TO service_role
   USING (true)
   WITH CHECK (true);
+
+REVOKE ALL ON TABLE public.provider_profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.provider_profiles TO service_role;
 
 -- ---------------------------------------------------------------------------
 -- 4c. Places import v2 — place id, review dates, staging (idempotent)

@@ -1,3 +1,5 @@
+-- SUPERSEDED. Do not run this file after 029: the open policies below undo the lockdown.
+-- Company names save through SUPABASE_SERVICE_ROLE_KEY, not through anon writes.
 -- Ensure provider_profiles is writable (fixes silent company-name save failures on Vercel).
 -- Table may already exist from 010_provider_profiles.sql with RLS enabled and no policies.
 
