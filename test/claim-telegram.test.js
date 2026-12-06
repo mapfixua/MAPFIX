@@ -167,6 +167,21 @@ test('forged or expired start tokens are refused', () => {
   assert.equal(loginExpired.error, 'expired');
 });
 
+test('start tokens still verify when the signature contains an underscore', () => {
+  const now = Date.UTC(2026, 11, 4, 12, 0, 0);
+  let sawUnderscore = false;
+  for (let i = 0; i < 80; i += 1) {
+    const secret = `secret-${i}`;
+    const signed = claim.signStartToken('loc-imp-23eb9d07', { secret, now, ttlMs: 60_000 });
+    assert.equal(signed.ok, true);
+    if (signed.token.slice(-12).includes('_')) sawUnderscore = true;
+    const ok = claim.verifyStartToken(signed.token, { secret, now: now + 1000 });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.locationId, 'loc-imp-23eb9d07');
+  }
+  assert.equal(sawUnderscore, true);
+});
+
 test('extractClaimStartToken reads /start payload and rate limiter trips', () => {
   const signed = claim.signStartToken('loc-x', { secret: SECRET });
   assert.equal(claim.extractClaimStartToken(signed.token), signed.token);

@@ -162,7 +162,12 @@ const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const IS_VERCEL = !!process.env.VERCEL;
 
+const { securityHeaders } = require('./security-headers');
+const { sanitizeApiBody } = require('./request-guard');
+const { clientError, logError } = require('./http-errors');
+
 const app = express();
+app.use(securityHeaders);
 if (IS_VERCEL) app.set('trust proxy', 1);
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -223,8 +228,10 @@ const ORDER_STATUSES = ['Очікує', 'В роботі', 'Виконано'];
 const authRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40 });
 const claimRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 12 });
 const searchRateLimit = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
+const analyticsRateLimit = createRateLimiter({ windowMs: 60 * 1000, max: 90 });
 
 app.use(express.json({ limit: '7mb' }));
+app.use(sanitizeApiBody);
 app.use(cookieParser());
 app.use(attachAuth(JWT_SECRET));
 
@@ -1448,7 +1455,7 @@ async function logClaimStage(req, locationId, stage) {
   });
 }
 
-app.post('/api/register', async (req, res) => {
+app.post('/api/register', authRateLimit, async (req, res) => {
   try {
     const login = req.body.login?.trim().toLowerCase();
     const password = req.body.password;
@@ -1464,8 +1471,8 @@ app.post('/api/register', async (req, res) => {
           'Логін: лише латинські літери, цифри, крапка, _ або - (3–32 символи). Українською не можна.',
       });
     }
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ error: 'Пароль має містити щонайменше 6 символів' });
+    if (!password || String(password).length < 6 || String(password).length > 128) {
+      return res.status(400).json({ error: 'Пароль має містити від 6 до 128 символів' });
     }
     if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
       return res.status(400).json({ error: 'Некоректний email' });
@@ -1735,7 +1742,7 @@ app.post('/api/login', authRateLimit, async (req, res) => {
     const inputLogin = req.body.login?.trim().toLowerCase();
     const password = req.body.password;
 
-    if (!inputLogin || !password) {
+    if (!inputLogin || !password || String(password).length > 128 || String(inputLogin).length > 64) {
       return res.status(400).json({ error: 'Вкажіть логін і пароль' });
     }
 
@@ -1763,7 +1770,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/telegram/link', requireAuth, async (req, res) => {
+app.post('/api/auth/telegram/link', authRateLimit, requireAuth, async (req, res) => {
   try {
     if (!isTelegramConfigured()) {
       return res.status(503).json({
@@ -1832,6 +1839,22 @@ app.use(
 app.get('/api/ping', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, t: Date.now() });
+});
+
+// Readiness: one cheap read of locations. No error text in the body.
+app.get('/api/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const started = Date.now();
+  let database = 'error';
+  try {
+    const { error } = await supabaseClient.from('locations').select('id').limit(1);
+    if (error) logError('health', error, { method: req.method, path: req.path });
+    else database = 'ok';
+  } catch (err) {
+    logError('health', err, { method: req.method, path: req.path });
+  }
+  const ok = database === 'ok';
+  res.status(ok ? 200 : 503).json({ ok, database, ms: Date.now() - started });
 });
 
 // Dropped from /api/data. Reviews, hours, schedule and photos load with the card.
@@ -1944,7 +1967,7 @@ app.get('/api/locations/:id', async (req, res) => {
   }
 });
 
-app.post('/api/catalog/click', async (req, res) => {
+app.post('/api/catalog/click', analyticsRateLimit, async (req, res) => {
   try {
     const type = String(req.body?.type || '').trim();
     const categoryKey = String(req.body?.categoryKey || '').trim();
@@ -2004,7 +2027,7 @@ app.post('/api/catalog/click', async (req, res) => {
   }
 });
 
-app.post('/api/analytics/page', async (req, res) => {
+app.post('/api/analytics/page', analyticsRateLimit, async (req, res) => {
   try {
     const user = getSessionUser(req);
     const tasks = [analyticsEvents.logEvent(req, { type: 'page_view' })];
@@ -2026,7 +2049,7 @@ app.post('/api/analytics/page', async (req, res) => {
   }
 });
 
-app.post('/api/analytics/search', async (req, res) => {
+app.post('/api/analytics/search', analyticsRateLimit, async (req, res) => {
   try {
     const built = analyticsEvents.buildSearchMeta({
       query: req.body?.query,
@@ -2070,7 +2093,7 @@ app.post('/api/analytics/search', async (req, res) => {
   }
 });
 
-app.post('/api/analytics/heartbeat', async (req, res) => {
+app.post('/api/analytics/heartbeat', analyticsRateLimit, async (req, res) => {
   try {
     const user = getSessionUser(req);
     if (!countsPublicKpi(req)) {
@@ -2088,7 +2111,7 @@ app.post('/api/analytics/heartbeat', async (req, res) => {
   }
 });
 
-app.post('/api/analytics/event', async (req, res) => {
+app.post('/api/analytics/event', analyticsRateLimit, async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const map = {
@@ -2914,7 +2937,7 @@ app.post('/api/admin/users/:userId/make-provider', requireAuth, requireAdmin, as
   }
 });
 
-app.post('/api/locations/:id/view', async (req, res) => {
+app.post('/api/locations/:id/view', analyticsRateLimit, async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
     const data = await readData();
@@ -2946,7 +2969,7 @@ const LOCATION_CLICK_TOTAL_FIELD = {
   report: 'reports',
 };
 
-app.post('/api/locations/:id/click', async (req, res) => {
+app.post('/api/locations/:id/click', analyticsRateLimit, async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
     const type = String(req.body?.type || req.query?.type || '').trim().toLowerCase();
@@ -3137,7 +3160,7 @@ app.post('/api/reports', requireAuthUnlessStalePhone, supportRateLimit, async (r
     res.status(201).json({ ok: true, report });
   } catch (err) {
     if (staleKey) stalePhoneRecent.delete(staleKey);
-    res.status(400).json({ error: err.message || 'Не вдалося надіслати скаргу' });
+    clientError(res, 400, err, 'Не вдалося надіслати скаргу');
   }
 });
 
@@ -3165,7 +3188,7 @@ app.post('/api/feedback', supportRateLimit, async (req, res) => {
     opsMonitor.notifyAdminNewReport(report).catch((err) => console.warn('[ops] feedback email', err.message));
     res.status(201).json({ ok: true, report });
   } catch (err) {
-    res.status(400).json({ error: err.message || 'Не вдалося надіслати повідомлення' });
+    clientError(res, 400, err, 'Не вдалося надіслати повідомлення');
   }
 });
 
@@ -3252,7 +3275,7 @@ async function handleOpsHourly(req, res) {
     });
   } catch (err) {
     console.error('[ops hourly]', err && err.message ? err.message : err);
-    res.status(500).json({ error: err.message || 'ops failed' });
+    clientError(res, 500, err, 'Не вдалося виконати перевірку');
   }
 }
 
@@ -3264,7 +3287,7 @@ app.get('/api/ops/health', async (req, res) => {
     const health = await opsMonitor.runHealthChecks();
     res.json({ ok: true, ...health });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    clientError(res, 500, err, 'Сталася помилка. Спробуйте ще раз.');
   }
 });
 
@@ -3290,7 +3313,7 @@ app.patch('/api/admin/reports/:id', requireAuth, requireAdmin, async (req, res) 
     res.json({ ok: true, report });
   } catch (err) {
     const status = /не знайдено/i.test(err.message || '') ? 404 : 400;
-    res.status(status).json({ error: err.message || 'Помилка' });
+    clientError(res, status, err, 'Помилка');
   }
 });
 
@@ -3341,7 +3364,7 @@ app.post('/api/billing/click', requireAuth, async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('[billing click]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося зафіксувати клік' });
+    clientError(res, 500, err, 'Не вдалося зафіксувати клік');
   }
 });
 
@@ -3378,7 +3401,7 @@ app.post('/api/admin/billing/mark-paid', requireAuth, requireAdmin, async (req, 
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('[admin mark-paid]', err);
-    res.status(400).json({ error: err.message || 'Помилка' });
+    clientError(res, 400, err, 'Помилка');
   }
 });
 
@@ -3394,7 +3417,7 @@ app.post('/api/admin/billing/settings', requireAuth, requireAdmin, async (req, r
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('[admin billing settings]', err);
-    res.status(400).json({ error: err.message || 'Помилка збереження налаштувань' });
+    clientError(res, 400, err, 'Помилка збереження налаштувань');
   }
 });
 
@@ -3485,7 +3508,7 @@ app.post('/api/admin/import-places', requireAuth, requireAdmin, async (req, res)
     });
   } catch (err) {
     console.error('[POST /api/admin/import-places]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту' });
+    clientError(res, 500, err, 'Помилка імпорту');
   }
 });
 
@@ -3635,7 +3658,7 @@ app.post('/api/admin/import-city-gemini', requireAuth, requireAdmin, async (req,
     });
   } catch (err) {
     console.error('[POST /api/admin/import-city-gemini]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту області' });
+    clientError(res, 500, err, 'Помилка імпорту області');
   }
 });
 
@@ -3702,7 +3725,7 @@ app.post('/api/admin/locations/refresh-google-reviews', requireAuth, requireAdmi
     });
   } catch (err) {
     console.error('[refresh-google-reviews]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося підтягнути відгуки' });
+    clientError(res, 500, err, 'Не вдалося підтягнути відгуки');
   }
 });
 
@@ -3762,7 +3785,7 @@ app.get('/api/admin/import-telegram-ads/inbox', requireAuth, requireAdmin, async
     });
   } catch (err) {
     console.error('[GET /api/admin/import-telegram-ads/inbox]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося прочитати чергу бота' });
+    clientError(res, 500, err, 'Не вдалося прочитати чергу бота');
   }
 });
 
@@ -3772,7 +3795,7 @@ app.delete('/api/admin/import-telegram-ads/inbox', requireAuth, requireAdmin, as
     res.json({ ok: true, count: 0 });
   } catch (err) {
     console.error('[DELETE /api/admin/import-telegram-ads/inbox]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося очистити чергу' });
+    clientError(res, 500, err, 'Не вдалося очистити чергу');
   }
 });
 
@@ -3864,7 +3887,7 @@ app.post('/api/admin/import-telegram-ads', requireAuth, requireAdmin, async (req
     });
   } catch (err) {
     console.error('[POST /api/admin/import-telegram-ads]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту з Telegram' });
+    clientError(res, 500, err, 'Помилка імпорту з Telegram');
   }
 });
 
@@ -4009,7 +4032,7 @@ async function handleGoogleMapsUrlImport(req, res, { adminImport = false } = {})
     });
   } catch (err) {
     console.error('[POST /api/import-google-maps-url]', err);
-    res.status(400).json({ error: err.message || 'Помилка імпорту з Google Maps' });
+    clientError(res, 400, err, 'Помилка імпорту з Google Maps');
   }
 }
 
@@ -4062,7 +4085,7 @@ app.post('/api/admin/locations/trash', requireAuth, requireAdmin, async (req, re
     });
   } catch (err) {
     console.error('[POST /api/admin/locations/trash]', err);
-    res.status(500).json({ error: err.message || 'Помилка кошика' });
+    clientError(res, 500, err, 'Помилка кошика');
   }
 });
 
@@ -4096,7 +4119,7 @@ app.post('/api/admin/locations/restore', requireAuth, requireAdmin, async (req, 
     });
   } catch (err) {
     console.error('[POST /api/admin/locations/restore]', err);
-    res.status(500).json({ error: err.message || 'Помилка відновлення' });
+    clientError(res, 500, err, 'Помилка відновлення');
   }
 });
 
@@ -4135,7 +4158,7 @@ app.post('/api/admin/locations/purge', requireAuth, requireAdmin, async (req, re
     });
   } catch (err) {
     console.error('[POST /api/admin/locations/purge]', err);
-    res.status(500).json({ error: err.message || 'Помилка очищення' });
+    clientError(res, 500, err, 'Помилка очищення');
   }
 });
 
@@ -4152,7 +4175,7 @@ app.post('/api/admin/sync-locations-supabase', requireAuth, requireAdmin, async 
     res.json({ ok: true, count: sync.count });
   } catch (err) {
     console.error('[POST /api/admin/sync-locations-supabase]', err);
-    res.status(500).json({ error: err.message || 'Помилка синхронізації' });
+    clientError(res, 500, err, 'Помилка синхронізації');
   }
 });
 
@@ -4773,7 +4796,7 @@ app.post('/api/support/tickets', requireAuth, supportRateLimit, async (req, res)
     res.status(201).json({ ok: true, ticket });
   } catch (err) {
     console.error('[support create]', err);
-    res.status(400).json({ error: err.message || 'Не вдалося надіслати звернення' });
+    clientError(res, 400, err, 'Не вдалося надіслати звернення');
   }
 });
 
@@ -4815,7 +4838,7 @@ app.patch('/api/admin/support/tickets/:id', requireAuth, requireAdmin, async (re
   } catch (err) {
     console.error('[support admin update]', err);
     const status = /не знайдено/i.test(err.message || '') ? 404 : 400;
-    res.status(status).json({ error: err.message || 'Не вдалося оновити звернення' });
+    clientError(res, status, err, 'Не вдалося оновити звернення');
   }
 });
 
@@ -5102,7 +5125,7 @@ app.get('/api/geocode/reverse', requireAuth, requireProviderOrAdmin, async (req,
     const result = await reverseGeocodeLatLng(req.query.lat, req.query.lng);
     res.json({ ok: true, ...result });
   } catch (err) {
-    res.status(400).json({ error: err.message || 'Не вдалося визначити адресу' });
+    clientError(res, 400, err, 'Не вдалося визначити адресу');
   }
 });
 
@@ -5119,7 +5142,7 @@ app.get('/api/geocode/search', requireAuth, requireAdmin, async (req, res) => {
       bbox: hit.bbox || null,
     });
   } catch (err) {
-    res.status(400).json({ error: err.message || 'Місце не знайдено' });
+    clientError(res, 400, err, 'Місце не знайдено');
   }
 });
 
@@ -5261,7 +5284,7 @@ app.post('/api/locations/:id/claim-by-phone', claimRateLimit, async (req, res) =
     return res.status(handled.status || 200).json(handled.body);
   } catch (err) {
     console.error('[claim-by-phone]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося забрати заклад' });
+    clientError(res, 500, err, 'Не вдалося забрати заклад');
   }
 });
 
@@ -5304,7 +5327,7 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
     return res.status(handled.status || 200).json(handled.body);
   } catch (err) {
     console.error('[claim-self]', err);
-    res.status(500).json({ error: err.message || 'Не вдалося забрати заклад' });
+    clientError(res, 500, err, 'Не вдалося забрати заклад');
   }
 });
 
@@ -5365,7 +5388,7 @@ app.get('/api/auth/claim-login', async (req, res) => {
   }
 });
 
-app.post('/api/claim/funnel', async (req, res) => {
+app.post('/api/claim/funnel', analyticsRateLimit, async (req, res) => {
   try {
     const type = String(req.body?.type || '').trim();
     const allowed = new Set(['claim_cta_click', 'claim_registration_started']);
@@ -5849,7 +5872,7 @@ app.post('/api/provider/locations/:id/photos', requireAuth, requireProviderOrAdm
     res.status(201).json({ ok: true, photo, photos: loc.photos, maxPhotos });
   } catch (err) {
     console.error('[POST /api/provider/locations/:id/photos]', err);
-    res.status(400).json({ error: err.message || 'Помилка завантаження фото' });
+    clientError(res, 400, err, 'Помилка завантаження фото');
   }
 });
 
@@ -6197,7 +6220,7 @@ app.post('/api/provider/locations/:id/prices/import', requireAuth, requireProvid
     });
   } catch (err) {
     console.error('[POST prices/import]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту прайсу' });
+    clientError(res, 500, err, 'Помилка імпорту прайсу');
   }
 });
 
@@ -6376,7 +6399,7 @@ app.get('/api/provider/places/search', requireAuth, requireProvider, async (req,
     res.json({ ok: true, places });
   } catch (err) {
     console.error('[GET /api/provider/places/search]', err);
-    res.status(400).json({ error: err.message || 'Помилка пошуку Google' });
+    clientError(res, 400, err, 'Помилка пошуку Google');
   }
 });
 
@@ -6393,7 +6416,7 @@ app.get('/api/provider/places/details', requireAuth, requireProvider, async (req
     res.json({ ok: true, place });
   } catch (err) {
     console.error('[GET /api/provider/places/details]', err);
-    res.status(400).json({ error: err.message || 'Помилка деталей місця' });
+    clientError(res, 400, err, 'Помилка деталей місця');
   }
 });
 
@@ -6429,7 +6452,7 @@ app.post('/api/provider/import/place', requireAuth, requireProvider, async (req,
     res.status(201).json({ ok: true, location: created });
   } catch (err) {
     console.error('[POST /api/provider/import/place]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту місця' });
+    clientError(res, 500, err, 'Помилка імпорту місця');
   }
 });
 
@@ -6493,7 +6516,7 @@ async function handleExcelImport(req, res, { asSystem = false } = {}) {
     });
   } catch (err) {
     console.error('[POST /api/*/import/excel]', err);
-    res.status(500).json({ error: err.message || 'Помилка імпорту Excel' });
+    clientError(res, 500, err, 'Помилка імпорту Excel');
   }
 }
 
@@ -6520,6 +6543,21 @@ app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   if (req.path === '/api' || req.path.startsWith('/api/')) return next();
   sendHtmlNotFound(res);
+});
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = Number(err.status || err.statusCode) || 500;
+  const code = status >= 400 && status < 500 ? status : 500;
+  logError('express', err, { method: req.method, path: req.path, status: code });
+  const api = req.path === '/api' || req.path.startsWith('/api/');
+  const message =
+    code === 413 ? 'Завеликий запит' : code < 500 ? 'Некоректний запит' : 'Сталася помилка. Спробуйте ще раз.';
+  if (api) {
+    res.status(code).json({ error: message });
+    return;
+  }
+  res.status(code).type('text/plain; charset=utf-8').send(message);
 });
 
 async function validateStartupData() {

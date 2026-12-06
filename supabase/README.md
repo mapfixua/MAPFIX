@@ -37,8 +37,7 @@ npm run db:sync
 npm run db:verify
 ```
 
-If providers cannot save **company name**, also run migration  
-`supabase/migrations/013_provider_profiles_rls.sql` in the SQL Editor (adds RLS policies for `provider_profiles`).
+If providers cannot save **company name**, set `SUPABASE_SERVICE_ROLE_KEY` on the server. Do not re-run `013_provider_profiles_rls.sql`: that old file opens `provider_profiles` to every role. The lockdown is `migrations/029_lock_down_public_api.sql`. Apply it by hand in the SQL editor; do not run it from CI or against production until you have read the pull request notes.
 
 ### Option 2 — Supabase CLI
 

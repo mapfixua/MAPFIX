@@ -97,16 +97,25 @@ function signStartToken(locationId, { secret, now = Date.now(), ttlMs = START_TT
   return { ok: true, token, expiresAt: new Date(now + ttlMs).toISOString(), locationId: loc };
 }
 
+function peelSignature(body) {
+  // The signature is base64url, so it can itself contain "_". Take a fixed
+  // length from the end instead of splitting on the last underscore.
+  if (!body || body.length < SIG_LEN + 2) return null;
+  if (body.charAt(body.length - SIG_LEN - 1) !== '_') return null;
+  return {
+    sig: body.slice(-SIG_LEN),
+    rest: body.slice(0, -(SIG_LEN + 1)),
+  };
+}
+
 function verifyStartToken(rawToken, { secret, now = Date.now() } = {}) {
   const token = String(rawToken || '').trim();
   const key = claimSecret(secret);
   if (!key) return { ok: false, error: 'forged' };
   if (!token.startsWith(START_PREFIX)) return { ok: false, error: 'forged' };
-  const body = token.slice(START_PREFIX.length);
-  const cut = body.lastIndexOf('_');
-  if (cut <= 0) return { ok: false, error: 'forged' };
-  const sig = body.slice(cut + 1);
-  const rest = body.slice(0, cut);
+  const peeled = peelSignature(token.slice(START_PREFIX.length));
+  if (!peeled) return { ok: false, error: 'forged' };
+  const { sig, rest } = peeled;
   const expCut = rest.lastIndexOf('_');
   if (expCut <= 0) return { ok: false, error: 'forged' };
   const loc = sanitizeId(rest.slice(0, expCut));
@@ -123,7 +132,7 @@ function verifyStartToken(rawToken, { secret, now = Date.now() } = {}) {
 function signLoginToken(userId, { secret, now = Date.now(), ttlMs = LOGIN_TTL_MS, jti } = {}) {
   const uid = sanitizeId(userId);
   const key = claimSecret(secret);
-  const nonce = sanitizeId(jti) || b64url(crypto.randomBytes(9));
+  const nonce = sanitizeId(jti) || crypto.randomBytes(6).toString('hex');
   if (!uid || !key) return { ok: false, error: 'invalid' };
   const exp36 = Math.floor((now + ttlMs) / 1000).toString(36);
   const msg = `login:v1:${uid}:${exp36}:${nonce}`;
@@ -141,12 +150,17 @@ function verifyLoginToken(rawToken, { secret, now = Date.now() } = {}) {
   const token = String(rawToken || '').trim();
   const key = claimSecret(secret);
   if (!key || !token.startsWith(LOGIN_PREFIX)) return { ok: false, error: 'forged' };
-  const parts = token.slice(LOGIN_PREFIX.length).split('_');
-  if (parts.length < 4) return { ok: false, error: 'forged' };
-  const sig = parts.pop();
-  const nonce = parts.pop();
-  const exp36 = parts.pop();
-  const uid = sanitizeId(parts.join('_'));
+  const peeled = peelSignature(token.slice(LOGIN_PREFIX.length));
+  if (!peeled) return { ok: false, error: 'forged' };
+  const { sig, rest } = peeled;
+  const nonceCut = rest.lastIndexOf('_');
+  if (nonceCut <= 0) return { ok: false, error: 'forged' };
+  const nonce = rest.slice(nonceCut + 1);
+  const head = rest.slice(0, nonceCut);
+  const expCut = head.lastIndexOf('_');
+  if (expCut <= 0) return { ok: false, error: 'forged' };
+  const exp36 = head.slice(expCut + 1);
+  const uid = sanitizeId(head.slice(0, expCut));
   if (!uid || !exp36 || !nonce || !sig) return { ok: false, error: 'forged' };
   const expected = hmacSign(key, `login:v1:${uid}:${exp36}:${nonce}`);
   if (!safeEqual(sig, expected)) return { ok: false, error: 'forged' };
