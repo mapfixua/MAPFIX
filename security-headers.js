@@ -13,10 +13,10 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
   "form-action 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://accounts.google.com https://appleid.cdn-apple.com https://www.googletagmanager.com https://www.google-analytics.com",
-  "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com https://unpkg.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://*.tile.openstreetmap.org https://*.supabase.co https://accounts.google.com https://appleid.apple.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://*.googleapis.com",
+  "connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.supabase.co https://accounts.google.com https://appleid.apple.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://*.googleapis.com",
   "frame-src https://accounts.google.com https://appleid.apple.com https://www.google.com",
   "worker-src 'self' blob:",
 ].join('; ');
