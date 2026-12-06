@@ -1,10 +1,12 @@
 'use strict';
 
 const DEFAULT_LIMITS = {
-  maxString: 4000,
-  maxArray: 80,
-  maxKeys: 60,
-  maxDepth: 6,
+  // High enough for a price list and the catalog. The cap only stops a
+  // single huge field; photo and Excel routes have a separate, larger one.
+  maxString: 20_000,
+  maxArray: 500,
+  maxKeys: 400,
+  maxDepth: 8,
 };
 
 const LARGE_BODY = /\/photos|\/import\/excel|\/prices\/import|import-places|import-city|import-telegram|places-v2|import-google/;
