@@ -8,6 +8,7 @@
     "start": "node scripts/free-port.js && node server.js",
     "start:node": "node server.js",
     "check": "node scripts/architecture-check.js",
+    "lint": "node scripts/lint-syntax.js",
     "db:sync": "node scripts/sync-database.js",
     "db:verify": "node scripts/verify-database-schema.js",
     "db:harden": "node scripts/apply-security-hardening.js",
