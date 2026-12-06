@@ -127,6 +127,22 @@ test('home, map, card, search, claim and analytics notrack', async () => {
     headers: { Cookie: `mapfix_auth=${clientToken}` },
   });
   assert.equal(clientAdmin.status, 403);
+
+  const health = await request('GET', '/api/health');
+  assert.equal(health.status, 503);
+  const healthBody = JSON.parse(health.text);
+  assert.equal(healthBody.ok, false);
+  assert.equal(healthBody.database, 'error');
+  assert.equal(typeof healthBody.ms, 'number');
+  assert.doesNotMatch(health.text, /stack|ECONN|fetch|apikey|service_role/i);
+
+  const broken = await request('POST', '/api/login', {
+    body: '{',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  assert.equal(broken.status, 400);
+  assert.doesNotMatch(broken.text, /Unexpected|stack|at /);
+  assert.match(broken.text, /Некоректний запит/);
 });
 
 test('registration is rate limited', async () => {

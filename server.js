@@ -164,7 +164,7 @@ const IS_VERCEL = !!process.env.VERCEL;
 
 const { securityHeaders } = require('./security-headers');
 const { sanitizeApiBody } = require('./request-guard');
-const { clientError } = require('./http-errors');
+const { clientError, logError } = require('./http-errors');
 
 const app = express();
 app.use(securityHeaders);
@@ -1839,6 +1839,22 @@ app.use(
 app.get('/api/ping', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, t: Date.now() });
+});
+
+// Readiness: one cheap read of locations. No error text in the body.
+app.get('/api/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const started = Date.now();
+  let database = 'error';
+  try {
+    const { error } = await supabaseClient.from('locations').select('id').limit(1);
+    if (error) logError('health', error, { method: req.method, path: req.path });
+    else database = 'ok';
+  } catch (err) {
+    logError('health', err, { method: req.method, path: req.path });
+  }
+  const ok = database === 'ok';
+  res.status(ok ? 200 : 503).json({ ok, database, ms: Date.now() - started });
 });
 
 // Dropped from /api/data. Reviews, hours, schedule and photos load with the card.
@@ -6527,6 +6543,21 @@ app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   if (req.path === '/api' || req.path.startsWith('/api/')) return next();
   sendHtmlNotFound(res);
+});
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = Number(err.status || err.statusCode) || 500;
+  const code = status >= 400 && status < 500 ? status : 500;
+  logError('express', err, { method: req.method, path: req.path, status: code });
+  const api = req.path === '/api' || req.path.startsWith('/api/');
+  const message =
+    code === 413 ? 'Завеликий запит' : code < 500 ? 'Некоректний запит' : 'Сталася помилка. Спробуйте ще раз.';
+  if (api) {
+    res.status(code).json({ error: message });
+    return;
+  }
+  res.status(code).type('text/plain; charset=utf-8').send(message);
 });
 
 async function validateStartupData() {

@@ -4,12 +4,19 @@
  * One JSON line per server error. Stacks stay off the response and off
  * production logs (Vercel already keeps the platform trace).
  */
+function errorMessage(err) {
+  if (!err) return 'error';
+  if (typeof err === 'string') return err;
+  if (typeof err.message === 'string' && err.message) return err.message;
+  if (typeof err.code === 'string' && err.code) return err.code;
+  return 'error';
+}
+
 function logError(tag, err, extra) {
-  const error = err instanceof Error ? err : new Error(String(err || 'error'));
   const entry = {
     level: 'error',
     tag: String(tag || 'app').slice(0, 80),
-    message: String(error.message || 'error').slice(0, 500),
+    message: errorMessage(err).slice(0, 500),
     time: new Date().toISOString(),
   };
   if (extra && typeof extra === 'object') {
@@ -17,8 +24,8 @@ function logError(tag, err, extra) {
     if (extra.path) entry.path = String(extra.path).slice(0, 180);
     if (extra.status) entry.status = Number(extra.status) || undefined;
   }
-  if (!process.env.VERCEL && process.env.NODE_ENV !== 'production' && error.stack) {
-    entry.stack = String(error.stack).split('\n').slice(0, 8).join('\n');
+  if (!process.env.VERCEL && process.env.NODE_ENV !== 'production' && err instanceof Error && err.stack) {
+    entry.stack = String(err.stack).split('\n').slice(0, 8).join('\n');
   }
   console.error(JSON.stringify(entry));
 }
