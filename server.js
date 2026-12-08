@@ -3076,13 +3076,20 @@ app.post('/api/admin/users/:userId/make-provider', requireAuth, requireAdmin, as
 app.post('/api/locations/:id/view', analyticsRateLimit, async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
-    const data = await readData();
-    const loc = data.mockLocations.find((l) => l.id === id);
+    // One card, not the full admin catalog (readData select *). View counts
+    // may lag the public 12-minute snapshot; that is cheaper than a cache bust.
+    let loc = (await readPublicData()).mockLocations.find((l) => String(l.id) === id);
+    if (!loc) loc = await readLocationDetail(id);
     if (!loc) return res.status(404).json({ error: 'not_found' });
     const publicKpi = countsPublicKpi(req);
     if (publicKpi) loc.views = (Number(loc.views) || 0) + 1;
     await Promise.all([
-      publicKpi ? persistLocationsPatch(data, [loc]) : Promise.resolve(),
+      publicKpi
+        ? upsertLocationsToSupabase([loc]).then((sync) => {
+            if (!sync.ok) console.warn('[view] upsert:', sync.error?.message || sync.error);
+            locationDetailCache.delete(id);
+          })
+        : Promise.resolve(),
       analyticsEvents.logEvent(req, { type: 'view', locationId: id, location: loc, ...attributionArgs(req) }),
     ]);
     if (publicKpi) analytics.bumpTotal('locationOpens').catch(() => {});
@@ -3118,8 +3125,13 @@ app.post('/api/locations/:id/click', analyticsRateLimit, async (req, res) => {
       });
     }
 
-    const data = await readData();
-    const loc = data.mockLocations.find((l) => l.id === id && !isLocationTrashed(l));
+    let loc = (await readPublicData()).mockLocations.find(
+      (l) => String(l.id) === id && !isLocationTrashed(l)
+    );
+    if (!loc) {
+      const full = await readLocationDetail(id);
+      if (full && !isLocationTrashed(full)) loc = full;
+    }
     if (!loc) return res.status(404).json({ error: 'Локацію не знайдено' });
 
     const clickKey = logOnlyClick ? null : locationClickKey(id, type);

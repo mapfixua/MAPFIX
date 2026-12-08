@@ -15,3 +15,15 @@
 - Денний ліміт викачування з Supabase: 500 МБ (Європа/Київ). Лічильник у відповіді `/api/ops/hourly` і в листі дайджеста, коли лист узагалі йде. Після ліміту нові читання зупиняються, сайт лишається на збереженій копії. Вимкнути можна змінною `SUPABASE_EGRESS_DAILY_BYTES=0`.
 
 Pro можна увімкнути на місяць і повернути Free в Billing. Повернення миттєве, залишок оплати стає кредитом організації, не рефандом на картку. Підписка поновлюється, поки план знову не змінити на Free. Сторінка оплати: https://supabase.com/dashboard/org/xpetfdrvjneorkrlgezu/billing
+
+## Після фіксу: що ще перевіряти
+
+Структурний зріз: `docs/STRUCTURAL_AUDIT.md`. Правила, щоб не переписати платформу наосліп: `AGENTS.md`, `docs/PLATFORM_GUARDRAILS.md`.
+
+Залишок того ж класу вартості (не повторювати):
+
+1. Адмінський `writeData` → sync усіх локацій.
+2. Heartbeat кожні 30 с (записи presence).
+3. Повний `catalog_clicks` + overlay цін на cold miss `/api/data`.
+4. `register.html` з `cache: 'no-store'` на `/api/data`.
+5. Anon GRANT на JSONB `reviews` у `locations` (безпека, не байти карти).
