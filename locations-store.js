@@ -183,6 +183,26 @@ async function fetchLocationSitemapRows() {
   };
 }
 
+/** Bump views only. Never upsert a slim map projection — that wipes photos/reviews. */
+async function incrementLocationViews(id) {
+  const key = String(id || '').trim();
+  if (!key || key.length > 80) return { ok: false, views: null };
+  const { data, error } = await supabaseClient
+    .from(LOCATIONS_TABLE)
+    .select('views')
+    .eq('id', key)
+    .maybeSingle();
+  if (error) return { ok: false, views: null, error };
+  if (!data) return { ok: false, views: null, missing: true };
+  const views = (Number(data.views) || 0) + 1;
+  const { error: updateError } = await supabaseClient
+    .from(LOCATIONS_TABLE)
+    .update({ views, updated_at: new Date().toISOString() })
+    .eq('id', key);
+  if (updateError) return { ok: false, views: null, error: updateError };
+  return { ok: true, views };
+}
+
 async function upsertLocationsToSupabase(locations) {
   if (!Array.isArray(locations) || locations.length === 0) {
     return { ok: true, count: 0 };
@@ -254,6 +274,7 @@ module.exports = {
   fetchMapLocationsFromSupabase,
   fetchLocationById,
   fetchLocationSitemapRows,
+  incrementLocationViews,
   upsertLocationsToSupabase,
   deleteLocationsFromSupabase,
   syncAllLocationsToSupabase,

@@ -113,6 +113,7 @@ const {
   fetchLocationById,
   syncAllLocationsToSupabase,
   upsertLocationsToSupabase,
+  incrementLocationViews,
   deleteLocationsFromSupabase,
 } = require('./locations-store.js');
 const {
@@ -3076,24 +3077,27 @@ app.post('/api/admin/users/:userId/make-provider', requireAuth, requireAdmin, as
 app.post('/api/locations/:id/view', analyticsRateLimit, async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
-    // One card, not the full admin catalog (readData select *). View counts
-    // may lag the public 12-minute snapshot; that is cheaper than a cache bust.
+    // Existence from the slim cache is fine. Never upsert that projection —
+    // toDbRow would blank photos/reviews/schedule. Views get a column update only.
     let loc = (await readPublicData()).mockLocations.find((l) => String(l.id) === id);
     if (!loc) loc = await readLocationDetail(id);
     if (!loc) return res.status(404).json({ error: 'not_found' });
     const publicKpi = countsPublicKpi(req);
-    if (publicKpi) loc.views = (Number(loc.views) || 0) + 1;
+    let views = Number(loc.views) || 0;
     await Promise.all([
       publicKpi
-        ? upsertLocationsToSupabase([loc]).then((sync) => {
-            if (!sync.ok) console.warn('[view] upsert:', sync.error?.message || sync.error);
-            locationDetailCache.delete(id);
+        ? incrementLocationViews(id).then((sync) => {
+            if (!sync.ok) console.warn('[view] increment:', sync.error?.message || sync.error);
+            else {
+              views = sync.views;
+              locationDetailCache.delete(id);
+            }
           })
         : Promise.resolve(),
       analyticsEvents.logEvent(req, { type: 'view', locationId: id, location: loc, ...attributionArgs(req) }),
     ]);
     if (publicKpi) analytics.bumpTotal('locationOpens').catch(() => {});
-    res.json({ ok: true, views: loc.views });
+    res.json({ ok: true, views });
   } catch (err) {
     console.error('[POST /api/locations/:id/view]', err);
     res.status(500).json({ error: 'view_failed' });

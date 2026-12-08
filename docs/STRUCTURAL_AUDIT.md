@@ -12,7 +12,8 @@
 
 | # | Ризик | Доказ | Що робити |
 |---|--------|--------|-----------|
-| 1 | `POST /api/locations/:id/view` і `/click` тягнули `readData()` = `select *` усіх локацій | `server.js` (було); peer hot-path | Виправлено в цій гілці: `readPublicData` / один рядок, без скиду всього кешу на view |
+| 1 | `POST /api/locations/:id/view` і `/click` тягнули `readData()` = `select *` усіх локацій | `server.js` (було); peer hot-path | Виправлено: `readPublicData` / один рядок |
+| 1a | Перший фікс view upsert-ив slim-проєкцію → `toDbRow` міг затерти photos/reviews/schedule | Architecture risk audit + `toDbRow` | Виправлено: `incrementLocationViews` оновлює лише колонку `views` |
 | 1b | Кожен cold start Vercel викликав `backfillRelationalTables()` → знову `select *` усіх локацій | `server.js` гілка `VERCEL`; CEO memo | Виправлено: на Vercel backfill лише з `MAPFIX_RUN_RELATIONAL_BACKFILL=1` |
 | 2 | `writeData` на адмін-збереження знову upsert-ить **усі** локації; при збої читання може взяти старий `data.json` (менше рядків) і записати вгору | `server.js` `writeData`; CEO memo | Точкові upsert; порожнє/помилкове читання Supabase — **не** sync назад у базу |
 | 3 | Heartbeat кожні 30 с: `readPresence` + `saveAppState` | `mf-analytics.js`, `analytics.js` `touchPresence` | Підняти інтервал (напр. 2–5 хв) або писати presence рідше / batch |
@@ -53,5 +54,6 @@
 
 - Hot-path cost scan: підтвердив view/click `readData`, heartbeat 30 с, admin full sync, crawler HTML без ліміту на allowlist.
 - CEO architecture memo: оцінка 6/10; пріоритет — прибрати boot backfill, не sync-ити `data.json` угору при збої, не повертати `no-store` на `/api/data`, не різати моноліт «заради порядку».
+- Architecture risk audit: критично — не upsert-ити проекцію; далі P0 аналітика JSON RMW, `readData` на search/auth, poisoning `catalog_clicks`, egress budget що ріже логін, ops/health без auth, Places без per-user квоти.
 
 Повторювати цей зріз після великих PR на гарячий шлях і перед поверненням з Pro на Free.
