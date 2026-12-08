@@ -20,6 +20,7 @@
 8. **Boot ізолята.** Не додавай роботу з Supabase на module load / cold start Vercel (окрім читання кешу). `backfillRelationalTables` і подібне — лише локально або з явним env-прапорцем.
 9. **Порожнє читання.** Помилка або 0 рядків з Supabase ≠ привід записати назад `data.json` як істину.
 10. **Не upsert-ити проекцію.** Slim-каталог / `MAP_LOCATION_COLUMNS` ніколи не йде в `upsertLocationsToSupabase` / `toDbRow` — затре photos, reviews, schedule. Лічильники — окремий `update` однієї колонки.
+11. **Відкат перед зміною.** Перед merge/promote в Production назви поточний `dpl_…` і як відкотити за ≤5 хв (`docs/ROLLBACK.md`). Без плану відкату — не чіпай прод. DNS/реєстратор і код відкочуються **різними** шляхами; Instant Rollback не лікує `SERVFAIL` у DNS.
 
 Якщо бот або людина просить зробити щось із цього списку без явного розуміння вартості — **зупинись**, коротко поясни ризик, запропонуй безпечніший варіант і чекай підтвердження.
 
@@ -50,3 +51,4 @@
 - Аудит безпеки: `docs/AUDIT.md`
 - Egress / бюджет: `docs/handoff-supabase-egress.md`
 - Правила рішень: `docs/PLATFORM_GUARDRAILS.md`
+- Відкат: `docs/ROLLBACK.md`
