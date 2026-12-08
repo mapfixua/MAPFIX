@@ -55,35 +55,41 @@ async function checkMapStability() {
   const indexHtml = read('public/index.html');
   const appJsPath = path.join(ROOT, 'public/js/mapfix-app.js');
   const appJs = fs.existsSync(appJsPath) ? fs.readFileSync(appJsPath, 'utf8') : '';
-  const client = `${indexHtml}\n${appJs}`;
-  const hasNoStore = /cache:\s*['"]no-store['"]/.test(client);
-  const hasApiData = client.includes('/api/data');
-  const hasBust = client.includes("fetch('/api/data'");
+  const hasApiData = appJs.includes('/api/data');
+  // Catalog fetch must stay cache-friendly. Busting /api/data undoes CDN + Runtime Cache.
+  const catalogFetchBusts = /fetch\(\s*['"]\/api\/data[^'"]*['"]\s*,\s*\{[^}]*cache:\s*['"]no-store['"]/s.test(
+    appJs
+  );
   const hasSync = indexHtml.includes('mapfix-sync.js') && fs.existsSync(path.join(ROOT, 'public/mapfix-sync.js'));
+  const serverSetsCdn = /PUBLIC_JSON_CACHE\s*=\s*['"][^'"]*s-maxage=720/.test(
+    fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8')
+  );
 
   let liveOk = false;
   let cacheHeader = '';
   try {
-    const res = await httpRequest('GET', `/api/data?_=${Date.now()}`);
+    const res = await httpRequest('GET', '/api/data');
     cacheHeader = res.headers['cache-control'] || '';
-    liveOk = res.status === 200 && cacheHeader.includes('no-store');
+    liveOk = res.status === 200 && /s-maxage=720/.test(cacheHeader);
   } catch (_) {
     liveOk = false;
   }
 
-  const ok = hasApiData && hasNoStore && hasBust && hasSync && (liveOk || !cacheHeader);
+  const ok = hasApiData && !catalogFetchBusts && hasSync && serverSetsCdn && (liveOk || !cacheHeader);
   return {
     id: 1,
-    name: 'Стабільність карти (index.html → /api/data, без кешу)',
+    name: 'Стабільність карти (index.html → /api/data, CDN-кеш)',
     ok,
     details: [
       `fetch /api/data: ${hasApiData ? 'OK' : 'FAIL'}`,
-      `cache: 'no-store' у клієнті: ${hasNoStore ? 'OK' : 'FAIL'}`,
-      `fetch('/api/data') у клієнті: ${hasBust ? 'OK' : 'FAIL'}`,
+      `клієнт без cache:no-store на /api/data: ${!catalogFetchBusts ? 'OK' : 'FAIL'}`,
+      `server PUBLIC_JSON_CACHE s-maxage=720: ${serverSetsCdn ? 'OK' : 'FAIL'}`,
       `mapfix-sync.js: ${hasSync ? 'OK' : 'FAIL'}`,
       liveOk
         ? `сервер Cache-Control: ${cacheHeader}`
-        : 'сервер не відповів (запустіть npm start для live-перевірки)',
+        : cacheHeader
+          ? `сервер Cache-Control без s-maxage=720: ${cacheHeader}`
+          : 'сервер не відповів (запустіть npm start для live-перевірки)',
     ],
   };
 }

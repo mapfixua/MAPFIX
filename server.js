@@ -6800,9 +6800,14 @@ if (require.main === module) {
     process.exit(1);
   });
 } else if (process.env.VERCEL) {
-  backfillRelationalTables().catch((err) => {
-    console.error('[vercel] Перенесення в нові таблиці:', err.message);
-  });
+  // Do not backfillRelationalTables() here. Every new isolate would select *
+  // all locations again and undo the public catalog cache. Run that once
+  // locally (npm start) or with MAPFIX_RUN_RELATIONAL_BACKFILL=1.
+  if (process.env.MAPFIX_RUN_RELATIONAL_BACKFILL === '1') {
+    backfillRelationalTables().catch((err) => {
+      console.error('[vercel] Перенесення в нові таблиці:', err.message);
+    });
+  }
   if (isTelegramConfigured()) {
     startTelegramBotRuntime().catch((err) => {
       console.error('[vercel] Telegram runtime:', err.message);

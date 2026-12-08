@@ -22,8 +22,10 @@ Pro можна увімкнути на місяць і повернути Free �
 
 Залишок того ж класу вартості (не повторювати):
 
-1. Адмінський `writeData` → sync усіх локацій.
+1. Адмінський `writeData` → sync усіх локацій; не sync-ити `data.json` угору при збої читання.
 2. Heartbeat кожні 30 с (записи presence).
 3. Повний `catalog_clicks` + overlay цін на cold miss `/api/data`.
 4. `register.html` з `cache: 'no-store'` на `/api/data`.
 5. Anon GRANT на JSONB `reviews` у `locations` (безпека, не байти карти).
+
+Вже закрито додатково: `backfillRelationalTables` більше не стартує на кожному cold start Vercel (лише `MAPFIX_RUN_RELATIONAL_BACKFILL=1`). `scripts/architecture-check.js` очікує `s-maxage=720`, не `no-store`.

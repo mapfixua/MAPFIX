@@ -13,7 +13,8 @@
 | # | Ризик | Доказ | Що робити |
 |---|--------|--------|-----------|
 | 1 | `POST /api/locations/:id/view` і `/click` тягнули `readData()` = `select *` усіх локацій | `server.js` (було); peer hot-path | Виправлено в цій гілці: `readPublicData` / один рядок, без скиду всього кешу на view |
-| 2 | `writeData` на адмін-збереження знову upsert-ить **усі** локації з відгуками/фото | `server.js` `writeData` → `syncAllLocationsToSupabase` | Точкові `persistLocationsPatch` / `upsertLocationsToSupabase` для кожного адмін-ендпоінта; повний sync лише кнопкою з попередженням |
+| 1b | Кожен cold start Vercel викликав `backfillRelationalTables()` → знову `select *` усіх локацій | `server.js` гілка `VERCEL`; CEO memo | Виправлено: на Vercel backfill лише з `MAPFIX_RUN_RELATIONAL_BACKFILL=1` |
+| 2 | `writeData` на адмін-збереження знову upsert-ить **усі** локації; при збої читання може взяти старий `data.json` (менше рядків) і записати вгору | `server.js` `writeData`; CEO memo | Точкові upsert; порожнє/помилкове читання Supabase — **не** sync назад у базу |
 | 3 | Heartbeat кожні 30 с: `readPresence` + `saveAppState` | `mf-analytics.js`, `analytics.js` `touchPresence` | Підняти інтервал (напр. 2–5 хв) або писати presence рідше / batch |
 | 4 | Anon досі має `SELECT` на колонку `reviews` (JSONB) у `locations` | Живі `column_privileges` | Нова міграція: прибрати `reviews` (і зайве) з GRANT для anon; картка бере відгуки через сервер |
 
@@ -50,7 +51,7 @@
 
 ## Peer-перевірка
 
-- Hot-path cost scan (Composer explore): підтвердив view/click `readData`, heartbeat 30 с, admin full sync, crawler HTML без ліміту на allowlist.
-- Architecture / CEO memo агенти: паралельний другий погляд; висновки злиті сюди після повернення.
+- Hot-path cost scan: підтвердив view/click `readData`, heartbeat 30 с, admin full sync, crawler HTML без ліміту на allowlist.
+- CEO architecture memo: оцінка 6/10; пріоритет — прибрати boot backfill, не sync-ити `data.json` угору при збої, не повертати `no-store` на `/api/data`, не різати моноліт «заради порядку».
 
 Повторювати цей зріз після великих PR на гарячий шлях і перед поверненням з Pro на Free.

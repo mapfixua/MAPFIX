@@ -27,6 +27,9 @@
 - [ ] Rate limit скрейперів і денний бюджет egress на місці.
 - [ ] Немає нового `writeData`, що sync-ить усі локації «на всяк випадок».
 - [ ] Немає повернення політик `USING (true)` для anon на чутливих таблицях.
+- [ ] Немає нового `select *` / backfill на cold start Vercel.
+- [ ] Помилка або порожня відповідь Supabase не upsert-иться назад у базу.
+- [ ] `GET /api/data` лишає `s-maxage` (не повертати `no-store` «для стабільності»).
 - [ ] Тест або smoke на `/api/data`, `/api/locations/:id`, одну SEO-сторінку.
 - [ ] Оновлені `docs/ARCHITECTURE.md` і `docs/handoff-supabase-egress.md`, якщо змінювалась модель вартості.
 
