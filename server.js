@@ -574,6 +574,7 @@ const {
   setCardSnapshot,
   dropCardSnapshots,
 } = require('./data-snapshot-cache.js');
+const egressBudget = require('./egress-budget.js');
 let readDataCache = { at: 0, value: null, inflight: null };
 let publicDataCache = { at: 0, value: null, inflight: null };
 const locationDetailCache = new Map();
@@ -690,6 +691,11 @@ async function readPublicDataUncached() {
   return data;
 }
 
+async function readFileCatalog() {
+  const raw = await fsPromises.readFile(DATA_FILE, 'utf8');
+  return ensureDataShape(JSON.parse(raw));
+}
+
 async function readPublicData() {
   const now = Date.now();
   if (
@@ -698,6 +704,18 @@ async function readPublicData() {
     now - publicDataCache.at < READ_DATA_CACHE_TTL_MS
   ) {
     return publicDataCache.value;
+  }
+  if (!(await egressBudget.allowRead())) {
+    if (publicDataCache.value) return publicDataCache.value;
+    const shared = await getPublicSnapshot();
+    if (shared && Array.isArray(shared.mockLocations)) {
+      const data = ensureDataShape(shared);
+      publicDataCache = { at: Date.now(), value: data, inflight: null };
+      return data;
+    }
+    const fileData = await readFileCatalog();
+    publicDataCache = { at: Date.now(), value: fileData, inflight: null };
+    return fileData;
   }
   if (publicDataCache.inflight) return publicDataCache.inflight;
 
@@ -730,6 +748,10 @@ async function readLocationDetail(id) {
   if (shared && shared.id) {
     locationDetailCache.set(key, { at: now, location: shared });
     return shared;
+  }
+  if (!(await egressBudget.allowRead())) {
+    const data = await readPublicData();
+    return (data.mockLocations || []).find((loc) => String(loc.id) === key) || null;
   }
   const result = await fetchLocationById(key);
   if (result.ok && result.location) {
@@ -3382,9 +3404,14 @@ async function handleOpsHourly(req, res) {
     const result = await opsMonitor.runHourlyDigest();
     const rollupFailed = !analyticsRollup || analyticsRollup.ok === false;
     const status = rollupFailed ? 500 : 200;
+    const egress = egressBudget.status();
+    console.log(
+      `[egress] ${egress.day} ${Math.round(egress.bytes / (1024 * 1024))} МБ із ${Math.round(egress.limitBytes / (1024 * 1024))} МБ`
+    );
     res.status(status).json({
       ...result,
       analyticsRollup,
+      egress,
       ok: !rollupFailed && result?.ok !== false,
     });
   } catch (err) {

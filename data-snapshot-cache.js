@@ -72,6 +72,28 @@ async function dropPublicSnapshot() {
   } catch (_) {}
 }
 
+async function getNamed(key) {
+  const api = cacheApi();
+  if (!api || !key) return null;
+  try {
+    return await api.get(key);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function setNamed(key, value, ttlSec) {
+  const api = cacheApi();
+  if (!api || !key || value == null) return;
+  try {
+    await api.set(key, value, {
+      ttl: Math.max(60, Number(ttlSec) || 720),
+      tags: [TAG],
+      name: key,
+    });
+  } catch (_) {}
+}
+
 async function dropCardSnapshots() {
   const api = cacheApi();
   if (!api) return;
@@ -87,4 +109,6 @@ module.exports = {
   setCardSnapshot,
   dropPublicSnapshot,
   dropCardSnapshots,
+  getNamed,
+  setNamed,
 };

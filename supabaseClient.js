@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { allowRead, record } = require('./egress-budget.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -46,7 +47,32 @@ if (
   );
 }
 
-const supabaseClient = createClient(supabaseUrl, supabaseKey);
+const nativeFetch = globalThis.fetch ? globalThis.fetch.bind(globalThis) : null;
+
+async function budgetedFetch(url, options) {
+  const method = String((options && options.method) || 'GET').toUpperCase();
+  if ((method === 'GET' || method === 'HEAD') && !(await allowRead())) {
+    const error = new TypeError('daily supabase egress budget reached');
+    error.code = 'EGRESS_BUDGET';
+    throw error;
+  }
+  const response = await nativeFetch(url, options);
+  const header = Number(response.headers && response.headers.get && response.headers.get('content-length'));
+  if (Number.isFinite(header) && header > 0) {
+    record(header);
+  } else if (response && typeof response.clone === 'function') {
+    response
+      .clone()
+      .arrayBuffer()
+      .then((buf) => record(buf.byteLength))
+      .catch(() => {});
+  }
+  return response;
+}
+
+const supabaseClient = createClient(supabaseUrl, supabaseKey, {
+  global: { fetch: budgetedFetch },
+});
 
 /**
  * Server-only client. Never falls back to the anon key: tables such as
@@ -59,6 +85,7 @@ function getServiceRoleClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: budgetedFetch },
   });
 }
 

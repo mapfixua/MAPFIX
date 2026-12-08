@@ -235,7 +235,8 @@ async function runHourlyDigest() {
   const freshTickets = openTickets.filter((t) => !emailedTickets.has(t.id)).slice(0, 10);
 
   // Email only when unhealthy or there is open work
-  const shouldEmail = !health.allOk || openReports.length > 0 || openTickets.length > 0;
+  const egress = require('./egress-budget.js').status();
+  const shouldEmail = !health.allOk || openReports.length > 0 || openTickets.length > 0 || egress.blocked;
   if (!shouldEmail) {
     state.lastDigestAt = new Date().toISOString();
     await writeOpsState(state);
@@ -290,6 +291,10 @@ async function runHourlyDigest() {
       <tr><th>Шлях</th><th>Статус</th><th>HTTP</th><th>Час</th><th>Помилка</th></tr>
       ${healthRows}
     </table>
+    <h3>Трафік Supabase за ${escapeHtml(egress.day)}</h3>
+    <p>${Math.round(egress.bytes / (1024 * 1024))} МБ із ${Math.round(egress.limitBytes / (1024 * 1024))} МБ.${
+      egress.blocked ? ' Ліміт вичерпано, нові читання зупинено. Сайт працює з збереженої копії.' : ''
+    }</p>
     <h3>Відкриті звернення (${openReports.length})</h3>
     ${reportBlocks || '<p>Немає</p>'}
     <h3>Відкрита підтримка (${openTickets.length})</h3>
