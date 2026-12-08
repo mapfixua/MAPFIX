@@ -732,10 +732,18 @@ async function readLocationDetail(id) {
     return shared;
   }
   const result = await fetchLocationById(key);
-  if (!result.ok || !result.location) return null;
-  locationDetailCache.set(key, { at: now, location: result.location });
-  await setCardSnapshot(key, result.location, Math.round(READ_DATA_CACHE_TTL_MS / 1000));
-  return result.location;
+  if (result.ok && result.location) {
+    locationDetailCache.set(key, { at: now, location: result.location });
+    await setCardSnapshot(key, result.location, Math.round(READ_DATA_CACHE_TTL_MS / 1000));
+    return result.location;
+  }
+  // Confirmed miss stays a miss. A network error falls back to the catalog
+  // snapshot, which still has the file row when Supabase cannot be reached.
+  if (result.ok) return null;
+  const data = await readPublicData();
+  const local = (data.mockLocations || []).find((loc) => String(loc.id) === key) || null;
+  if (local) locationDetailCache.set(key, { at: now, location: local });
+  return local;
 }
 
 async function writeData(data) {
