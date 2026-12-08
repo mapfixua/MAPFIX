@@ -3,11 +3,36 @@
 const { supabaseClient } = require('./supabaseClient.js');
 const {
   overlayLocations,
+  attachLocationExtras,
   syncLocationPrices,
   syncUserReviews,
 } = require('./relational-store.js');
 
 const LOCATIONS_TABLE = process.env.SUPABASE_LOCATIONS_TABLE || 'locations';
+
+// Columns the public map, listings and sitemap need. Reviews, photos and
+// schedule stay off this read; a card loads them for one id.
+const MAP_LOCATION_COLUMNS = [
+  'id',
+  'provider_id',
+  'lat',
+  'lng',
+  'cat',
+  'title',
+  'text',
+  'rating',
+  'reviews_count',
+  'open_status',
+  'phone',
+  'address',
+  'subcats',
+  'prices',
+  'views',
+  'deleted_at',
+  'updated_at',
+  'created_at',
+  'claimed_at',
+].join(',');
 
 function toDbRow(loc) {
   return {
@@ -81,10 +106,14 @@ function fromDbRow(row) {
   };
 }
 
+function missingLocationsTable(error) {
+  return String(error?.message || '').includes('Could not find the table') || error?.code === '42P01';
+}
+
 async function fetchLocationsFromSupabase() {
   const { data, error } = await supabaseClient.from(LOCATIONS_TABLE).select('*');
   if (error) {
-    if (String(error.message).includes('Could not find the table') || error.code === '42P01') {
+    if (missingLocationsTable(error)) {
       return { ok: false, missing: true, locations: [], error };
     }
     return { ok: false, locations: [], error };
@@ -95,6 +124,40 @@ async function fetchLocationsFromSupabase() {
   } catch (overlayError) {
     console.warn('[locations] overlay skipped:', overlayError.message);
     return { ok: true, locations };
+  }
+}
+
+async function fetchMapLocationsFromSupabase() {
+  const { data, error } = await supabaseClient.from(LOCATIONS_TABLE).select(MAP_LOCATION_COLUMNS);
+  if (error) {
+    if (missingLocationsTable(error)) {
+      return { ok: false, missing: true, locations: [], error };
+    }
+    return { ok: false, locations: [], error };
+  }
+  const locations = (data || []).map(fromDbRow).filter(Boolean);
+  try {
+    return { ok: true, locations: await overlayLocations(locations, { reviews: false }) };
+  } catch (overlayError) {
+    console.warn('[locations] map overlay skipped:', overlayError.message);
+    return { ok: true, locations };
+  }
+}
+
+async function fetchLocationById(id) {
+  const key = String(id || '').trim();
+  if (!key || key.length > 80) return { ok: false, location: null };
+  const { data, error } = await supabaseClient.from(LOCATIONS_TABLE).select('*').eq('id', key).maybeSingle();
+  if (error) {
+    if (missingLocationsTable(error)) return { ok: false, missing: true, location: null, error };
+    return { ok: false, location: null, error };
+  }
+  if (!data) return { ok: true, location: null };
+  try {
+    return { ok: true, location: await attachLocationExtras(fromDbRow(data)) };
+  } catch (extraError) {
+    console.warn('[locations] card extras skipped:', extraError.message);
+    return { ok: true, location: fromDbRow(data) };
   }
 }
 
@@ -186,7 +249,10 @@ async function syncAllLocationsToSupabase(locations) {
 
 module.exports = {
   LOCATIONS_TABLE,
+  MAP_LOCATION_COLUMNS,
   fetchLocationsFromSupabase,
+  fetchMapLocationsFromSupabase,
+  fetchLocationById,
   fetchLocationSitemapRows,
   upsertLocationsToSupabase,
   deleteLocationsFromSupabase,
