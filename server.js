@@ -109,8 +109,11 @@ const { screenLocation, screeningSummary, CONTENT_CODES } = require('./location-
 const { mountPlacesV2Admin } = require('./routes/places-v2-admin.js');
 const {
   fetchLocationsFromSupabase,
+  fetchMapLocationsFromSupabase,
+  fetchLocationById,
   syncAllLocationsToSupabase,
   upsertLocationsToSupabase,
+  incrementLocationViews,
   deleteLocationsFromSupabase,
 } = require('./locations-store.js');
 const {
@@ -234,6 +237,7 @@ app.use(express.json({ limit: '7mb' }));
 app.use(sanitizeApiBody);
 app.use(cookieParser());
 app.use(attachAuth(JWT_SECRET));
+app.use(require('./bot-guard.js').scraperGuard);
 
 // Always mount webhook routes (health GET + POST). Delivery mode starts later.
 mountTelegramWebhook(app);
@@ -558,15 +562,30 @@ function ensureDataShape(data) {
   return data;
 }
 
-/** Short in-process cache — cuts repeated Supabase round-trips on warm instances. */
+/** One catalog copy for the whole region. Default 12 minutes. */
 const READ_DATA_CACHE_TTL_MS = Math.max(
   0,
-  Number(process.env.READ_DATA_CACHE_TTL_MS || 5000)
+  Number(process.env.READ_DATA_CACHE_TTL_MS || 12 * 60 * 1000)
 );
+const {
+  getPublicSnapshot,
+  setPublicSnapshot,
+  dropPublicSnapshot,
+  getCardSnapshot,
+  setCardSnapshot,
+  dropCardSnapshots,
+} = require('./data-snapshot-cache.js');
+const egressBudget = require('./egress-budget.js');
 let readDataCache = { at: 0, value: null, inflight: null };
+let publicDataCache = { at: 0, value: null, inflight: null };
+const locationDetailCache = new Map();
 
 function invalidateReadDataCache() {
   readDataCache = { at: 0, value: null, inflight: null };
+  publicDataCache = { at: 0, value: null, inflight: null };
+  locationDetailCache.clear();
+  dropPublicSnapshot().catch(() => {});
+  dropCardSnapshots().catch(() => {});
 }
 
 async function readDataUncached() {
@@ -637,6 +656,117 @@ async function readData() {
     });
 
   return readDataCache.inflight;
+}
+
+async function readPublicDataUncached() {
+  const raw = await fsPromises.readFile(DATA_FILE, 'utf8');
+  const data = ensureDataShape(JSON.parse(raw));
+  const fileCatalog = data.masterCatalog;
+  const [remoteLocs, remoteCat, remoteProfiles] = await Promise.all([
+    fetchMapLocationsFromSupabase().catch((err) => {
+      console.warn('[readPublicData] Supabase locations skip:', err.message);
+      return { ok: false, locations: [] };
+    }),
+    fetchCatalogFromSupabase().catch((err) => {
+      console.warn('[readPublicData] Supabase catalog skip:', err.message);
+      return { ok: false, catalog: null };
+    }),
+    fetchProviderProfilesMap().catch((err) => {
+      console.warn('[readPublicData] Supabase provider profiles skip:', err.message);
+      return { ok: false, profiles: null };
+    }),
+  ]);
+  if (remoteLocs.ok && remoteLocs.locations.length > 0) {
+    data.mockLocations = remoteLocs.locations;
+  }
+  if (remoteCat.ok && remoteCat.catalog) {
+    data.masterCatalog = mergeCatalog(fileCatalog, remoteCat.catalog);
+  }
+  pruneStaleEmptyCategories(data.masterCatalog);
+  if (remoteProfiles.ok && remoteProfiles.profiles) {
+    data.providerProfiles = {
+      ...data.providerProfiles,
+      ...remoteProfiles.profiles,
+    };
+  }
+  return data;
+}
+
+async function readFileCatalog() {
+  const raw = await fsPromises.readFile(DATA_FILE, 'utf8');
+  return ensureDataShape(JSON.parse(raw));
+}
+
+async function readPublicData() {
+  const now = Date.now();
+  if (
+    READ_DATA_CACHE_TTL_MS > 0 &&
+    publicDataCache.value &&
+    now - publicDataCache.at < READ_DATA_CACHE_TTL_MS
+  ) {
+    return publicDataCache.value;
+  }
+  if (!(await egressBudget.allowRead())) {
+    if (publicDataCache.value) return publicDataCache.value;
+    const shared = await getPublicSnapshot();
+    if (shared && Array.isArray(shared.mockLocations)) {
+      const data = ensureDataShape(shared);
+      publicDataCache = { at: Date.now(), value: data, inflight: null };
+      return data;
+    }
+    const fileData = await readFileCatalog();
+    publicDataCache = { at: Date.now(), value: fileData, inflight: null };
+    return fileData;
+  }
+  if (publicDataCache.inflight) return publicDataCache.inflight;
+
+  publicDataCache.inflight = (async () => {
+    const shared = await getPublicSnapshot();
+    if (shared && Array.isArray(shared.mockLocations)) {
+      const data = ensureDataShape(shared);
+      publicDataCache = { at: Date.now(), value: data, inflight: null };
+      return data;
+    }
+    const data = await readPublicDataUncached();
+    publicDataCache = { at: Date.now(), value: data, inflight: null };
+    await setPublicSnapshot(data, Math.round(READ_DATA_CACHE_TTL_MS / 1000));
+    return data;
+  })().catch((err) => {
+    publicDataCache.inflight = null;
+    throw err;
+  });
+
+  return publicDataCache.inflight;
+}
+
+async function readLocationDetail(id) {
+  const key = String(id || '').trim();
+  if (!key) return null;
+  const now = Date.now();
+  const hit = locationDetailCache.get(key);
+  if (hit && now - hit.at < READ_DATA_CACHE_TTL_MS) return hit.location;
+  const shared = await getCardSnapshot(key);
+  if (shared && shared.id) {
+    locationDetailCache.set(key, { at: now, location: shared });
+    return shared;
+  }
+  if (!(await egressBudget.allowRead())) {
+    const data = await readPublicData();
+    return (data.mockLocations || []).find((loc) => String(loc.id) === key) || null;
+  }
+  const result = await fetchLocationById(key);
+  if (result.ok && result.location) {
+    locationDetailCache.set(key, { at: now, location: result.location });
+    await setCardSnapshot(key, result.location, Math.round(READ_DATA_CACHE_TTL_MS / 1000));
+    return result.location;
+  }
+  // Confirmed miss stays a miss. A network error falls back to the catalog
+  // snapshot, which still has the file row when Supabase cannot be reached.
+  if (result.ok) return null;
+  const data = await readPublicData();
+  const local = (data.mockLocations || []).find((loc) => String(loc.id) === key) || null;
+  if (local) locationDetailCache.set(key, { at: now, location: local });
+  return local;
 }
 
 async function writeData(data) {
@@ -1136,7 +1266,8 @@ function sendHtmlNotFound(res) {
   res.status(404).type('html; charset=utf-8').send(renderNotFoundPage());
 }
 
-const SEO_PAGE_CACHE = 'public, s-maxage=300, stale-while-revalidate=86400, max-age=0';
+const SEO_PAGE_CACHE = 'public, s-maxage=720, stale-while-revalidate=86400, max-age=0';
+const PUBLIC_JSON_CACHE = 'public, s-maxage=720, stale-while-revalidate=86400, max-age=0';
 
 function sendPublicPage(res, filename) {
   const filePath = path.resolve(PUBLIC_DIR, filename);
@@ -1167,8 +1298,8 @@ async function serveMapPage(req, res) {
     return res.redirect(301, req.path.replace(/\/+$/, '') + (qi >= 0 ? req.originalUrl.slice(qi) : ''));
   }
   try {
-    const data = await readData();
-    const locations = publicLocations(data.mockLocations);
+    const data = await readPublicData();
+    let locations = publicLocations(data.mockLocations);
     const decision = resolveSeoRequest({
       pathname: req.path,
       query: req.query,
@@ -1178,6 +1309,12 @@ async function serveMapPage(req, res) {
     if (decision.redirect) return res.redirect(301, decision.redirect);
     if (decision.notFound) return sendHtmlNotFound(res);
     const landing = decision.landing;
+    if (landing.loc) {
+      const full = await readLocationDetail(landing.loc);
+      if (full && !isLocationTrashed(full) && !isPublicTestLocation(full)) {
+        locations = locations.map((row) => (row.id === full.id ? { ...row, ...full } : row));
+      }
+    }
     const seoData = { masterCatalog: data.masterCatalog, mockLocations: locations };
     if (landing.loc) {
       const card = locations.find((row) => row && row.id === landing.loc);
@@ -1233,7 +1370,7 @@ async function serveKotsyubynske(req, res) {
   let target = kotsyubynskeToKyivPath(null, slug);
   if (!target) {
     try {
-      const data = await readData();
+      const data = await readPublicData();
       target = kotsyubynskeToKyivPath(data.masterCatalog || {}, slug);
     } catch (err) {
       console.error('[kotsyubynske]', err);
@@ -1281,7 +1418,7 @@ app.get('/api/qr/:locId.svg', async (req, res) => {
 
 app.get('/sitemap.xml', async (_req, res) => {
   try {
-    const data = await readData();
+    const data = await readPublicData();
     const categories = Object.keys(data.masterCatalog || {}).map((key) => ({ key }));
     const subcats = Object.entries(data.masterCatalog || {}).flatMap(([cat, row]) =>
       Object.keys(row?.subcats || {}).map((sub) => ({ cat, sub }))
@@ -1419,7 +1556,7 @@ function attributionArgs(req) {
 
 analyticsEvents.setLocationResolver(async (id) => {
   try {
-    const data = await readData();
+    const data = await readPublicData();
     return (data.mockLocations || []).find((loc) => String(loc.id) === String(id)) || null;
   } catch (_) {
     return null;
@@ -1913,9 +2050,9 @@ function toPublicLocationDetail(loc, catalog) {
 app.get('/api/data', async (req, res) => {
   try {
     // Public, non-personalized payload: short CDN cache keeps the map fast.
-    res.set('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120, max-age=0');
+    res.set('Cache-Control', PUBLIC_JSON_CACHE);
     const [data, clicksRes] = await Promise.all([
-      readData(),
+      readPublicData(),
       fetchCatalogClicksMap().catch((err) => {
         console.warn('[GET /api/data] catalog clicks skip:', err.message);
         return { ok: false, clicks: {} };
@@ -1954,9 +2091,9 @@ app.get('/api/locations/:id', async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
     if (!id || id.length > 80) return res.status(400).json({ error: 'location id required' });
-    res.set('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120, max-age=0');
-    const data = await readData();
-    const loc = publicLocations(data.mockLocations).find((row) => row.id === id);
+    res.set('Cache-Control', PUBLIC_JSON_CACHE);
+    const [data, full] = await Promise.all([readPublicData(), readLocationDetail(id)]);
+    const loc = full && publicLocations([full])[0];
     if (!loc) return res.status(404).json({ error: 'Локацію не знайдено' });
     const detail = toPublicLocationDetail(loc, data.masterCatalog);
     detail.claimInvite = await inviteStats.inviteFor(loc);
@@ -2940,17 +3077,27 @@ app.post('/api/admin/users/:userId/make-provider', requireAuth, requireAdmin, as
 app.post('/api/locations/:id/view', analyticsRateLimit, async (req, res) => {
   try {
     const id = String(req.params.id || '').trim();
-    const data = await readData();
-    const loc = data.mockLocations.find((l) => l.id === id);
+    // Existence from the slim cache is fine. Never upsert that projection —
+    // toDbRow would blank photos/reviews/schedule. Views get a column update only.
+    let loc = (await readPublicData()).mockLocations.find((l) => String(l.id) === id);
+    if (!loc) loc = await readLocationDetail(id);
     if (!loc) return res.status(404).json({ error: 'not_found' });
     const publicKpi = countsPublicKpi(req);
-    if (publicKpi) loc.views = (Number(loc.views) || 0) + 1;
+    let views = Number(loc.views) || 0;
     await Promise.all([
-      publicKpi ? persistLocationsPatch(data, [loc]) : Promise.resolve(),
+      publicKpi
+        ? incrementLocationViews(id).then((sync) => {
+            if (!sync.ok) console.warn('[view] increment:', sync.error?.message || sync.error);
+            else {
+              views = sync.views;
+              locationDetailCache.delete(id);
+            }
+          })
+        : Promise.resolve(),
       analyticsEvents.logEvent(req, { type: 'view', locationId: id, location: loc, ...attributionArgs(req) }),
     ]);
     if (publicKpi) analytics.bumpTotal('locationOpens').catch(() => {});
-    res.json({ ok: true, views: loc.views });
+    res.json({ ok: true, views });
   } catch (err) {
     console.error('[POST /api/locations/:id/view]', err);
     res.status(500).json({ error: 'view_failed' });
@@ -2982,8 +3129,13 @@ app.post('/api/locations/:id/click', analyticsRateLimit, async (req, res) => {
       });
     }
 
-    const data = await readData();
-    const loc = data.mockLocations.find((l) => l.id === id && !isLocationTrashed(l));
+    let loc = (await readPublicData()).mockLocations.find(
+      (l) => String(l.id) === id && !isLocationTrashed(l)
+    );
+    if (!loc) {
+      const full = await readLocationDetail(id);
+      if (full && !isLocationTrashed(full)) loc = full;
+    }
     if (!loc) return res.status(404).json({ error: 'Локацію не знайдено' });
 
     const clickKey = logOnlyClick ? null : locationClickKey(id, type);
@@ -3268,9 +3420,14 @@ async function handleOpsHourly(req, res) {
     const result = await opsMonitor.runHourlyDigest();
     const rollupFailed = !analyticsRollup || analyticsRollup.ok === false;
     const status = rollupFailed ? 500 : 200;
+    const egress = egressBudget.status();
+    console.log(
+      `[egress] ${egress.day} ${Math.round(egress.bytes / (1024 * 1024))} МБ із ${Math.round(egress.limitBytes / (1024 * 1024))} МБ`
+    );
     res.status(status).json({
       ...result,
       analyticsRollup,
+      egress,
       ok: !rollupFailed && result?.ok !== false,
     });
   } catch (err) {
@@ -6647,9 +6804,14 @@ if (require.main === module) {
     process.exit(1);
   });
 } else if (process.env.VERCEL) {
-  backfillRelationalTables().catch((err) => {
-    console.error('[vercel] Перенесення в нові таблиці:', err.message);
-  });
+  // Do not backfillRelationalTables() here. Every new isolate would select *
+  // all locations again and undo the public catalog cache. Run that once
+  // locally (npm start) or with MAPFIX_RUN_RELATIONAL_BACKFILL=1.
+  if (process.env.MAPFIX_RUN_RELATIONAL_BACKFILL === '1') {
+    backfillRelationalTables().catch((err) => {
+      console.error('[vercel] Перенесення в нові таблиці:', err.message);
+    });
+  }
   if (isTelegramConfigured()) {
     startTelegramBotRuntime().catch((err) => {
       console.error('[vercel] Telegram runtime:', err.message);

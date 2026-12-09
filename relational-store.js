@@ -393,9 +393,44 @@ async function syncUserReviews(locations) {
   return { ok: true, count: rows.length };
 }
 
-async function overlayLocations(locations) {
+async function attachLocationExtras(loc) {
+  if (!loc || !loc.id) return loc;
+  const id = String(loc.id);
+  const [priceRes, reviewRes] = await Promise.all([
+    supabaseClient.from('location_services').select('name, price_label, is_active').eq('location_id', id),
+    supabaseClient
+      .from('location_reviews')
+      .select('id, user_id, user_login, rating, body, created_at')
+      .eq('location_id', id),
+  ]);
+  const next = { ...loc };
+  if (!priceRes.error && Array.isArray(priceRes.data) && priceRes.data.length) {
+    const prices = {};
+    for (const row of priceRes.data) {
+      if (row.is_active === false) continue;
+      if (row.name) prices[row.name] = row.price_label || '';
+    }
+    if (Object.keys(prices).length) next.prices = prices;
+  }
+  if (!reviewRes.error && Array.isArray(reviewRes.data) && reviewRes.data.length) {
+    next.reviews = mergeReviews(next, reviewRes.data.map(reviewFromRow));
+    const rated = next.reviews.filter((item) => Number(item.rating) > 0);
+    if (rated.length) {
+      const total = rated.reduce((sum, item) => sum + Number(item.rating), 0);
+      next.reviewsCount = Math.max(Number(loc.reviewsCount) || 0, next.reviews.length);
+      next.rating = Math.round((total / rated.length) * 10) / 10;
+    }
+  }
+  return next;
+}
+
+async function overlayLocations(locations, options = {}) {
   if (!Array.isArray(locations) || !locations.length) return locations;
-  const [prices, reviews] = await Promise.all([loadPriceMap(), loadReviewMap()]);
+  const withReviews = options.reviews !== false;
+  const [prices, reviews] = await Promise.all([
+    loadPriceMap(),
+    withReviews ? loadReviewMap() : Promise.resolve({ ok: false }),
+  ]);
   if (!prices.ok && !reviews.ok) return locations;
   return locations.map((loc) => {
     const next = { ...loc };
@@ -457,5 +492,6 @@ module.exports = {
   syncLocationPrices,
   syncUserReviews,
   overlayLocations,
+  attachLocationExtras,
   backfillRelationalTables,
 };

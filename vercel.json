@@ -56,6 +56,9 @@
           "analytics-rollups.js",
           "ops-monitor.js",
           "seo.js",
+          "bot-guard.js",
+          "data-snapshot-cache.js",
+          "egress-budget.js",
           "geo/**"
         ]
       }

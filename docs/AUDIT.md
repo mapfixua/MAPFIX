@@ -69,3 +69,10 @@
 Лише файл, поки його не виконати в SQL Editor: `supabase/migrations/029_lock_down_public_api.sql` (вужче читання `locations`, зняття зайвих GRANT, закриття відгуків, політики OTP і токенів, `search_path`). Оновлений `sync_database.sql` більше не відкриває запис, але сам собою на прод не їде.
 
 Лишилось на потім: пункти 8, 9 (задати `CRON_SECRET` руками), 10, 17–25. План Supabase треба глянути в Billing і далі робити бекап за `docs/BACKUP.md`. `qs` усередині Express 4 лишається з помірним зауваженням аудиту; Express 5 заради цього не піднімався.
+
+## Доповнення 8 грудня 2026
+
+- Міграція **029 на проді застосована**: живі політики `locations_public_select` (`deleted_at IS NULL`) і `locations_service_all`. Критичний пункт 1 зі зрізу 6.12 щодо `locations_anon_select` / `USING (true)` **закритий**.
+- Колонка `reviews` (JSONB) досі в `GRANT SELECT` для `anon` — звузити окремою міграцією.
+- Egress: кеш каталогу, slim-колонки, bot-guard, бюджет 500 МБ/день — у коді гілки egress; див. `docs/handoff-supabase-egress.md` і `docs/STRUCTURAL_AUDIT.md`.
+- Правила агентів: `AGENTS.md`, `docs/PLATFORM_GUARDRAILS.md`.
