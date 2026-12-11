@@ -74,6 +74,9 @@
         <button type="submit" class="mf-btn mf-btn-primary" id="submitBtn">Створити акаунт</button>
       </form>
 
+      <div id="registerShareSlot" class="mf-hidden"></div>
+      <button type="button" class="mf-btn mf-btn-ghost mf-hidden" id="registerShareContinue">Перейти в кабінет</button>
+
       <div id="telegramAfter" class="mf-telegram-box mf-hidden">
         <p id="telegramAfterText">Акаунт створено. Щоб отримувати коди входу в Telegram — відкрийте бота й натисніть Start.</p>
         <a class="mf-btn mf-btn-dark" id="openTelegramBtn" href="#" target="_blank" rel="noopener">Відкрити Telegram-бота</a>
@@ -86,6 +89,7 @@
   </div>
 
   <script src="/mf-analytics.js?v=3"></script>
+  <script src="/js/master-share.js?v=1"></script>
   <script>
     const roleSel = document.getElementById('role');
     const providerFields = document.getElementById('providerFields');
@@ -420,7 +424,25 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Помилка реєстрації');
         pendingRedirectRole = data.user?.role || body.role;
-        if (data.telegramLink?.botUrl && !(Number(data.claimedCount) > 0 && nextRaw.includes('claim=1'))) {
+        const claimedLoc = (data.locations || []).find((row) => row && row.id);
+        if (Number(data.claimedCount) > 0 && claimedLoc && window.MapfixMasterShare) {
+          registerForm.classList.add('mf-hidden');
+          document.getElementById('oauthBlock').classList.add('mf-hidden');
+          document.getElementById('oauthOr').classList.add('mf-hidden');
+          const slot = document.getElementById('registerShareSlot');
+          slot.classList.remove('mf-hidden');
+          slot.innerHTML = window.MapfixMasterShare.blockHtml({
+            locationId: claimedLoc.id,
+            title: claimedLoc.title || '',
+            origin: location.origin,
+            lead: 'Картка ваша. Надішліть посилання клієнтам.',
+          });
+          window.MapfixMasterShare.bind(slot.querySelector('[data-master-share]'));
+          const cont = document.getElementById('registerShareContinue');
+          cont.classList.remove('mf-hidden');
+          cont.onclick = () => redirectByRole(pendingRedirectRole);
+          showMsg(data.message || 'Акаунт створено', true);
+        } else if (data.telegramLink?.botUrl && !(Number(data.claimedCount) > 0 && nextRaw.includes('claim=1'))) {
           registerForm.classList.add('mf-hidden');
           document.getElementById('oauthBlock').classList.add('mf-hidden');
           document.getElementById('oauthOr').classList.add('mf-hidden');

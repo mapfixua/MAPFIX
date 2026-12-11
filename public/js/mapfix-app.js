@@ -176,6 +176,7 @@
                 formRatingScore: 5,
                 currentUser: null,
                 favoriteIds: new Set(),
+                masterShareLocationId: null,
                 locationSearchQuery: '',
                 aiSuggestions: [],
                 viewLock: null,
@@ -532,6 +533,14 @@
                 if (!s) return '';
                 if (isFreePrice(s)) return 'Безкоштовно';
                 if (/уточн/i.test(s) || /домовлен/i.test(s)) return s;
+                const range = s
+                    .replace(/\s+/g, ' ')
+                    .match(/^від\s+(\d[\d ]*)\s+до\s+(\d[\d ]*)(?:\s*грн\.?)?$/i);
+                if (range) {
+                    const group = (rawDigits) =>
+                        String(rawDigits).replace(/\s/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+                    return `від ${group(range[1])} до ${group(range[2])} грн`;
+                }
                 const compact = s.replace(/\s/g, '');
                 const m = compact.match(/(\d+)/);
                 if (!m) return s;
@@ -3463,6 +3472,9 @@
             window.openMasterDetail = function(locId, opts = {}) {
                 const loc = window.mockLocations.find(l => l.id === locId);
                 if (!loc) return;
+                if (State.masterShareLocationId && State.masterShareLocationId !== locId) {
+                    State.masterShareLocationId = null;
+                }
                 const detailDraft = opts.detailRefresh
                     ? {
                         review: document.getElementById('reviewTextarea')?.value || '',
@@ -3883,12 +3895,15 @@
                         window.history.replaceState({}, '', clean.pathname + clean.search);
                     } catch (_) {}
                     await refreshMapData();
+                    noteClaimShare(locationId, data);
                     openMasterDetail(locationId, { mode: 'dive', forceMode: true });
-                    const n = Number(data.claimedCount) || 0;
-                    showClaimResult(
-                        data.alreadyOwned ? 'Цей заклад уже ваш.' : (n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.'),
-                        false
-                    );
+                    if (data.alreadyOwned || !State.masterShareLocationId) {
+                        const n = Number(data.claimedCount) || 0;
+                        showClaimResult(
+                            data.alreadyOwned ? 'Цей заклад уже ваш.' : (n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.'),
+                            false
+                        );
+                    }
                 } catch (err) {
                     setClaimPhoneError(err.message || 'Помилка');
                     showClaimResult(err.message || 'Помилка', true);
@@ -3955,12 +3970,15 @@
                         window.history.replaceState({}, '', clean.pathname + clean.search);
                     } catch (_) {}
                     await refreshMapData();
+                    noteClaimShare(locationId, data);
                     openMasterDetail(locationId, { mode: 'dive', forceMode: true });
-                    const n = Number(data.claimedCount) || 0;
-                    if (data.alreadyOwned) {
-                        alert('Цей заклад уже ваш.');
-                    } else {
-                        alert(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.');
+                    if (data.alreadyOwned || !State.masterShareLocationId) {
+                        const n = Number(data.claimedCount) || 0;
+                        if (data.alreadyOwned) {
+                            alert('Цей заклад уже ваш.');
+                        } else {
+                            alert(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.');
+                        }
                     }
                 } catch (err) {
                     setClaimPhoneError(err.message || 'Помилка');
@@ -3969,6 +3987,21 @@
                 }
             };
 
+
+            function noteClaimShare(locationId, data) {
+                if (!locationId || !data || data.alreadyOwned || !window.MapfixMasterShare) return;
+                State.masterShareLocationId = locationId;
+            }
+
+            function masterShareHtmlFor(loc) {
+                if (!loc || State.masterShareLocationId !== loc.id || !window.MapfixMasterShare) return '';
+                return window.MapfixMasterShare.blockHtml({
+                    locationId: loc.id,
+                    title: loc.title,
+                    origin: location.origin,
+                    lead: 'Картку забрано. Надішліть посилання клієнтам.',
+                });
+            }
 
             function showClaimResult(message, isError) {
                 const box = document.querySelector('[data-claim-result]');
@@ -4026,12 +4059,15 @@
                         window.history.replaceState({}, '', clean.pathname + clean.search);
                     } catch (_) {}
                     await refreshMapData();
+                    noteClaimShare(locationId, data);
                     openMasterDetail(locationId, { mode: 'dive', forceMode: true });
-                    const n = Number(data.claimedCount) || 0;
-                    if (data.alreadyOwned) {
-                        showClaimResult('Цей заклад уже ваш.', false);
-                    } else {
-                        showClaimResult(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.', false);
+                    if (data.alreadyOwned || !State.masterShareLocationId) {
+                        const n = Number(data.claimedCount) || 0;
+                        if (data.alreadyOwned) {
+                            showClaimResult('Цей заклад уже ваш.', false);
+                        } else {
+                            showClaimResult(n > 1 ? `Готово. Закладів на ваше імʼя: ${n}.` : 'Заклад ваш.', false);
+                        }
                     }
                 } catch (err) {
                     showClaimResult(err.message || 'Помилка', true);
@@ -4185,7 +4221,9 @@
                 }
 
                 const priceCollapsed = !priceEntries.length;
+                const shareHtml = masterShareHtmlFor(loc);
                 bodyBox.innerHTML = `
+                    ${shareHtml}
                     <div class="profile-more">
                         <div class="profile-more-head">Адреса, графік і відгуки</div>
                         <div class="profile-more-body">
@@ -4230,6 +4268,9 @@
                         <div class="price-accordion-body" id="detailPriceList">${priceRowsHtml}</div>
                     </div>
                 `;
+
+                const shareNode = bodyBox.querySelector('[data-master-share]');
+                if (shareNode && window.MapfixMasterShare) window.MapfixMasterShare.bind(shareNode);
 
                 const priceList = document.getElementById('detailPriceList');
                 if (priceList && priceEntries.length) {

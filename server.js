@@ -6,6 +6,7 @@ const fs = require('fs');
 const fsPromises = require('fs').promises;
 const crypto = require('crypto');
 const { validateCatalogHierarchy } = require('./catalog-data.js');
+const { formatStoredPrice } = require('./price-label.js');
 const {
   parseVoiceSearch,
   suggestCatalogForPlace,
@@ -270,18 +271,12 @@ function isValidPrice(price) {
   return /\d/.test(String(price || '').trim());
 }
 
-/** Store prices as "1 200 грн" (no kopeks). */
+/** Store prices as "1 200 грн" (no kopeks). Ranges stay "від 400 до 700 грн". */
 function formatPrice(price) {
-  const p = String(price || '').trim();
-  if (!isValidPrice(p)) {
+  if (!isValidPrice(price)) {
     throw new Error('INVALID_PRICE');
   }
-  if (/уточн/i.test(p) || /домовлен/i.test(p)) return p;
-  const digits = p.replace(/\s/g, '').match(/(\d+)/);
-  if (!digits) return p;
-  const formatted = digits[1].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  const prefix = /^від\s*/i.test(p) ? 'від ' : '';
-  return `${prefix}${formatted} грн`;
+  return formatStoredPrice(price);
 }
 
 function normalizePricesMap(prices) {
@@ -1772,6 +1767,7 @@ app.post('/api/register', authRateLimit, async (req, res) => {
         ? 'open_telegram'
         : 'done',
       claimedCount: claimedOnRegister.length,
+      locations: claimedOnRegister.map(publicClaimPreview),
       pendingReview: Boolean(pendingClaim),
       request: pendingClaim,
       message: claimedOnRegister.length
