@@ -1769,6 +1769,7 @@
 
           <div id="providerPaneLocations" class="admin-pane card">
             <h2>Мої локації</h2>
+            <div id="providerShareSlot"></div>
             <div id="myLocationsList"></div>
             <button type="button" id="showNewLocBtn" class="btn-secondary" style="margin-top:12px;width:100%">+ Нова локація вручну</button>
           </div>
@@ -1834,6 +1835,7 @@
 
           <div class="card hidden" id="locationEditor">
             <h2 id="locEditorTitle">Нова локація</h2>
+            <div id="locEditorShareSlot"></div>
             <form id="locationForm">
               <input type="hidden" id="editLocId">
               <label>Назва закладу</label>
@@ -1919,7 +1921,18 @@
                 Імпортувати прайс (Excel/CSV)
                 <input type="file" id="locPriceImportFile" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none">
               </label>
+              <button type="button" class="btn-secondary" id="locTypicalServicesBtn" style="width:auto">Підставити типові послуги</button>
             </div>
+            <div id="locTypicalPickWrap" class="hidden">
+              <label for="locTypicalPick">Категорію картки не впізнано. Оберіть шаблон</label>
+              <select id="locTypicalPick">
+                <option value="">Оберіть категорію</option>
+              </select>
+            </div>
+            <label for="locPricesLines">Рядки прайсу</label>
+            <p class="field-hint">Типові послуги з’являться тут. Відредагуйте ціни і натисніть «Зберегти локацію»: це один запис картки, без окремого запиту.</p>
+            <textarea id="locPricesLines" rows="8" placeholder="Назва послуги: від 400 до 700 грн"></textarea>
+            <p class="field-hint" id="locTypicalNote"></p>
             <div id="locPriceImportMsg" class="msg" style="display:none;margin-bottom:10px"></div>
             <div id="locPricesList"></div>
             <form id="priceForm" class="hidden"></form>
@@ -1935,6 +1948,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="/mapfix-sync.js"></script>
+  <script src="/js/typical-services.js?v=1"></script>
+  <script src="/js/master-share.js?v=1"></script>
   <script>
     const LOC_MAP_DEFAULT = [50.4501, 30.5234];
     let locPickMap = null;
@@ -6437,6 +6452,7 @@
       document.getElementById('priceValue').value = '';
       locCustomSubcats = {};
       locDraftPrices = {};
+      resetTypicalPricesUi();
       resetLocPickMap();
       renderLocSubcatsPicker('', []);
       document.getElementById('locStatus').value = 'open';
@@ -6554,6 +6570,9 @@
       await ensureCatalogLoaded();
 
       editingLocationId = locId || null;
+      resetTypicalPricesUi();
+      const editorShare = document.getElementById('locEditorShareSlot');
+      if (editorShare) editorShare.innerHTML = '';
       const editor = document.getElementById('locationEditor');
       editor.classList.remove('hidden');
       document.getElementById('locDeleteBtn').classList.toggle('hidden', !locId);
@@ -7210,10 +7229,21 @@
         }
       });
 
-      if (new URLSearchParams(window.location.search).get('newLocation') === '1') {
+      const startParams = new URLSearchParams(window.location.search);
+      if (startParams.get('newLocation') === '1') {
         showProviderPane('locations');
         await openLocationEditor(null);
         document.getElementById('locationEditor').scrollIntoView({ behavior: 'smooth' });
+      }
+      const shareLoc = startParams.get('shareLoc');
+      if (shareLoc) {
+        const owned = (providerData.locations || []).find((l) => l.id === shareLoc);
+        showProviderPane('locations');
+        showCabinetShare(
+          owned || { id: shareLoc, title: '' },
+          'Картку забрано. Надішліть посилання клієнтам.',
+          'providerShareSlot'
+        );
       }
     }
 
@@ -7607,6 +7637,13 @@
               ? 'Ця точка вже ваша'
               : `Готово: забрано точок — ${confirmed.claimedCount}`
           );
+          if (!confirmed.alreadyOwned) {
+            showCabinetShare(
+              claimShareLocation(locationId, confirmed),
+              'Картку забрано. Надішліть посилання клієнтам.',
+              'providerShareSlot'
+            );
+          }
         } else if (data.pendingReview) {
           showMessage(data.message || 'Заявку надіслано, ми зателефонуємо на номер з картки і підтвердимо');
           return;
@@ -7618,6 +7655,13 @@
               ? 'Ця точка вже ваша'
               : `Готово: забрано точок — ${data.claimedCount}`
           );
+          if (!data.alreadyOwned) {
+            showCabinetShare(
+              claimShareLocation(locationId, data),
+              'Картку забрано. Надішліть посилання клієнтам.',
+              'providerShareSlot'
+            );
+          }
         }
         await reloadProvider();
         renderMyLocations();
@@ -7938,6 +7982,154 @@
       openLocationEditor(null);
     };
 
+    let typicalServicesApi = null;
+
+    function resetTypicalPricesUi() {
+      const area = document.getElementById('locPricesLines');
+      if (area) area.value = '';
+      const note = document.getElementById('locTypicalNote');
+      if (note) note.textContent = '';
+      document.getElementById('locTypicalPickWrap')?.classList.add('hidden');
+      const pick = document.getElementById('locTypicalPick');
+      if (pick) pick.value = '';
+    }
+
+    async function loadTypicalServices() {
+      if (typicalServicesApi) return typicalServicesApi;
+      if (!window.MapfixTypicalServices) throw new Error('Не вдалося завантажити шаблони');
+      const res = await fetch(window.MapfixTypicalServices.url);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error('Не вдалося завантажити шаблони');
+      typicalServicesApi = window.MapfixTypicalServices.create(data);
+      const pick = document.getElementById('locTypicalPick');
+      if (pick && pick.options.length <= 1) {
+        typicalServicesApi.categories.forEach((cat) => {
+          const opt = document.createElement('option');
+          opt.value = cat.id;
+          opt.textContent = cat.label;
+          pick.appendChild(opt);
+        });
+      }
+      return typicalServicesApi;
+    }
+
+    function typicalContext() {
+      const catKey = document.getElementById('locCat')?.value || '';
+      const cat = catalog?.[catKey];
+      const subcats = getSelectedLocSubcats();
+      const subcatNames = subcats.map((key) => cat?.subcats?.[key]?.name || locCustomSubcats[key]?.name || '');
+      return {
+        cat: catKey,
+        catName: cat?.name || '',
+        subcats,
+        subcatNames,
+        title: document.getElementById('locTitle')?.value || '',
+        text: document.getElementById('locText')?.value || '',
+      };
+    }
+
+    function setTypicalNote(text) {
+      const note = document.getElementById('locTypicalNote');
+      if (note) note.textContent = text || '';
+    }
+
+    function applyTypicalCategory(api, categoryId) {
+      const area = document.getElementById('locPricesLines');
+      if (!area || !api) return;
+      const existing = {
+        ...(locDraftPrices || {}),
+        ...window.MapfixTypicalServices.parseLines(area.value),
+      };
+      const applied = api.appendPrices(existing, categoryId);
+      if (!applied.category) {
+        setTypicalNote('Шаблон не знайдено.');
+        return;
+      }
+      if (!applied.added.length) {
+        setTypicalNote('Ці послуги вже є в прайсі.');
+        return;
+      }
+      const fresh = {};
+      applied.added.forEach((name) => {
+        fresh[name] = applied.prices[name];
+      });
+      const extra = window.MapfixTypicalServices.formatLines(fresh);
+      const current = area.value.trim();
+      area.value = current ? current + '\n' + extra : extra;
+      const needSub = !getSelectedLocSubcats().length;
+      setTypicalNote(
+        'Підставлено шаблон «' +
+          applied.category.label +
+          '»: ' +
+          applied.added.length +
+          ' послуг. Перевірте ціни і натисніть «Зберегти локацію».' +
+          (needSub ? ' Спочатку оберіть підкатегорію картки.' : '')
+      );
+      document.getElementById('locTypicalPickWrap')?.classList.add('hidden');
+    }
+
+    function mergeTypicalPriceLines(prices) {
+      const area = document.getElementById('locPricesLines');
+      if (!area || !window.MapfixTypicalServices) return prices;
+      const lined = window.MapfixTypicalServices.parseLines(area.value);
+      const next = { ...(prices || {}) };
+      Object.entries(lined).forEach(([name, price]) => {
+        next[name] = price;
+      });
+      return next;
+    }
+
+    function showCabinetShare(loc, lead, slotId) {
+      if (!window.MapfixMasterShare || !loc?.id) return;
+      const slot = document.getElementById(slotId || 'providerShareSlot');
+      if (!slot) return;
+      const otherId = slotId === 'locEditorShareSlot' ? 'providerShareSlot' : 'locEditorShareSlot';
+      const other = document.getElementById(otherId);
+      if (other) other.innerHTML = '';
+      slot.innerHTML = window.MapfixMasterShare.blockHtml({
+        locationId: loc.id,
+        title: loc.title || '',
+        origin: location.origin,
+        lead: lead || 'Поділіться карткою з клієнтами.',
+      });
+      window.MapfixMasterShare.bind(slot.querySelector('[data-master-share]'));
+      if (slotId !== 'locEditorShareSlot') showProviderPane('locations');
+      slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function claimShareLocation(locationId, payload) {
+      const list = Array.isArray(payload?.locations) ? payload.locations : [];
+      return list.find((row) => row && row.id === locationId) || list[0] || { id: locationId, title: '' };
+    }
+
+    document.getElementById('locTypicalServicesBtn')?.addEventListener('click', async () => {
+      setTypicalNote('');
+      try {
+        const api = await loadTypicalServices();
+        const detected = api.detect(typicalContext());
+        if (!detected) {
+          document.getElementById('locTypicalPickWrap')?.classList.remove('hidden');
+          setTypicalNote('Категорію картки не впізнано. Оберіть шаблон зі списку.');
+          document.getElementById('locTypicalPick')?.focus();
+          return;
+        }
+        applyTypicalCategory(api, detected.id);
+      } catch (err) {
+        setTypicalNote(err.message || 'Не вдалося завантажити шаблони');
+      }
+    });
+
+    document.getElementById('locTypicalPick')?.addEventListener('change', async (e) => {
+      const categoryId = e.target.value;
+      if (!categoryId) return;
+      try {
+        const api = await loadTypicalServices();
+        applyTypicalCategory(api, categoryId);
+      } catch (err) {
+        setTypicalNote(err.message || 'Не вдалося завантажити шаблони');
+      }
+    });
+
     document.getElementById('locationForm').onsubmit = async (e) => {
       e.preventDefault();
       const id = document.getElementById('editLocId').value;
@@ -7960,7 +8152,7 @@
         return showMessage('Оберіть хоча б одну підкатегорію або додайте свою', true);
       }
 
-      const prices = buildPricesPayload();
+      const prices = mergeTypicalPriceLines(buildPricesPayload());
       const body = {
         title,
         text: document.getElementById('locText').value.trim(),
@@ -7991,7 +8183,10 @@
         }
 
         const savedLoc = j.location;
-        if (!id && savedLoc) await openLocationEditor(savedLoc.id);
+        if (!id && savedLoc) {
+          await openLocationEditor(savedLoc.id);
+          showCabinetShare(savedLoc, 'Картку збережено. Надішліть посилання клієнтам.', 'locEditorShareSlot');
+        }
 
         notifyMapDataChanged();
 

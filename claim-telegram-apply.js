@@ -271,7 +271,13 @@ function formatSuccessMessage({ locationId, title, loginToken, base }) {
   if (title) lines.push(`«${title}»`);
   lines.push(`Картка: ${cardUrl(locationId, root)}`);
   if (loginToken) {
-    lines.push(`Кабінет (одноразове посилання, 15 хв): ${loginUrl(loginToken, root, '/admin')}`);
+    lines.push(
+      `Кабінет (одноразове посилання, 15 хв): ${loginUrl(
+        loginToken,
+        root,
+        '/admin?shareLoc=' + encodeURIComponent(locationId)
+      )}`
+    );
     lines.push('', MESSAGES.success);
   } else {
     lines.push(`Вхід: ${root}/login.html`);
