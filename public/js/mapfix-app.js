@@ -1562,6 +1562,19 @@
                     shell.style.setProperty('--sheet-visible', visible + 'px');
                     shell.classList.remove('sheet-snap-peek', 'sheet-snap-half', 'sheet-snap-full');
                     shell.classList.add('sheet-snap-' + snap);
+                    // Нитки мають їхати за видимим краєм шторки, а не лишатися біля пошуку.
+                    if (State.selectedLocation && typeof positionPinLink === 'function') {
+                        positionPinLink();
+                        if (animate) {
+                            const started = performance.now();
+                            const follow = (now) => {
+                                if (!State.selectedLocation) return;
+                                positionPinLink();
+                                if (now - started < 380) requestAnimationFrame(follow);
+                            };
+                            requestAnimationFrame(follow);
+                        }
+                    }
                 }
                 function finishSnap(name, animate) {
                     if (!isMobileLayout()) {
@@ -1574,6 +1587,14 @@
                     const y = snapY(name);
                     const motion = animate && !reducedMotion();
                     paint(y, motion);
+                    if (State.selectedLocation) {
+                        const settle = () => {
+                            if (!State.selectedLocation || typeof panSelectedIntoView !== 'function') return;
+                            panSelectedIntoView(State.selectedLocation);
+                        };
+                        if (motion) setTimeout(settle, 380);
+                        else settle();
+                    }
                     let fired = false;
                     const done = () => {
                         if (fired) return;
@@ -3012,6 +3033,21 @@
                 pin.classList.add('is-in');
             }
 
+            function mobileSheetVisualTop(sheet) {
+                const rect = sheet.getBoundingClientRect();
+                let top = rect.top;
+                const transform = window.getComputedStyle(sheet).transform;
+                if (transform && transform !== 'none' && typeof DOMMatrix !== 'undefined') {
+                    const parent = sheet.offsetParent || sheet.parentElement;
+                    if (parent) {
+                        const ty = new DOMMatrix(transform).m42;
+                        const visual = parent.getBoundingClientRect().top + sheet.offsetTop + ty;
+                        if (Number.isFinite(visual) && Math.abs(visual - rect.top) > 12) top = visual;
+                    }
+                }
+                return top;
+            }
+
             function markerNeedsPan(loc) {
                 const pt = markerScreenPoint(loc);
                 if (!pt) return false;
@@ -3020,11 +3056,14 @@
                 const y = mapRect.top + pt.y;
                 const header = document.querySelector('.top-header')?.getBoundingClientRect();
                 if (isMobileLayout()) {
-                    const geo = document.getElementById('geo-btn')?.getBoundingClientRect();
-                    const kyiv = document.getElementById('kyiv-btn')?.getBoundingClientRect();
-                    const topLimit = (header ? Math.max(header.bottom, mapRect.top) : mapRect.top) + 54;
-                    const buttonTop = Math.min(geo?.top || mapRect.bottom, kyiv?.top || mapRect.bottom);
-                    const bottomLimit = Math.min(mapRect.bottom - 18, buttonTop - 14);
+                    const sheet = document.getElementById('sidebar');
+                    let sheetTop = sheet ? mobileSheetVisualTop(sheet) : mapRect.bottom;
+                    if (header && sheetTop < header.bottom - 4) sheetTop = header.bottom;
+                    const topLimit = (header ? Math.max(header.bottom, mapRect.top) : mapRect.top) + 36;
+                    const bottomLimit = Math.min(mapRect.bottom - 18, sheetTop - 20);
+                    if (bottomLimit - topLimit < 48) {
+                        return y < mapRect.top + 16 || y > mapRect.bottom - 16 || x < mapRect.left + 24 || x > mapRect.right - 24;
+                    }
                     return y < topLimit || y > bottomLimit || x < mapRect.left + 24 || x > mapRect.right - 24;
                 }
                 const topLimit = (header ? header.bottom : mapRect.top) + 56;
@@ -3041,13 +3080,17 @@
                 if (isMobileLayout()) {
                     const mapRect = map.getContainer().getBoundingClientRect();
                     const header = document.querySelector('.top-header')?.getBoundingClientRect();
-                    const geo = document.getElementById('geo-btn')?.getBoundingClientRect();
-                    const kyiv = document.getElementById('kyiv-btn')?.getBoundingClientRect();
-                    const topLimit = (header ? Math.max(header.bottom, mapRect.top) : mapRect.top) + 58;
-                    const buttonTop = Math.min(geo?.top || mapRect.bottom, kyiv?.top || mapRect.bottom);
-                    const bottomLimit = Math.min(mapRect.bottom - 20, buttonTop - 16);
+                    const sheet = document.getElementById('sidebar');
+                    const headerBottom = header ? Math.max(header.bottom, mapRect.top) : mapRect.top;
+                    const topLimit = headerBottom + 36;
+                    let sheetTop = sheet ? mobileSheetVisualTop(sheet) : mapRect.bottom;
+                    if (header && sheetTop < header.bottom - 4) sheetTop = header.bottom;
+                    const bottomLimit = Math.min(mapRect.bottom - 16, sheetTop - 28);
                     const band = bottomLimit - topLimit;
-                    const targetY = band > 56 ? topLimit + band * 0.42 : (mapRect.top + mapRect.bottom) / 2;
+                    // Маркер лишається на відкритій мапі під пошуком і над карткою.
+                    const targetY = band > 48
+                        ? topLimit + band * 0.42
+                        : Math.min(mapRect.bottom - 48, headerBottom + 52);
                     const targetX = mapRect.left + mapRect.width / 2;
                     const dx = mapRect.left + pt.x - targetX;
                     const dy = mapRect.top + pt.y - targetY;
@@ -3160,9 +3203,16 @@
                         detail.style.width = '';
                         detail.style.maxHeight = '';
                     }
-                    const sheet = document.getElementById('sidebar')?.getBoundingClientRect();
-                    if (!sheet) return;
-                    const endY = sheet.top - hostRect.top + 1;
+                    const sheetEl = document.getElementById('sidebar');
+                    if (!sheetEl) return;
+                    const sheet = sheetEl.getBoundingClientRect();
+                    const header = document.querySelector('.top-header')?.getBoundingClientRect();
+                    let edgeTop = mobileSheetVisualTop(sheetEl);
+                    // Край шторки, який заліз під пошук, не є видимим верхом картки.
+                    if (header && edgeTop < header.bottom - 4 && sheet.bottom > header.bottom + 24) {
+                        edgeTop = Math.max(edgeTop, header.bottom);
+                    }
+                    const endY = edgeTop - hostRect.top + 1;
                     const inset = 18;
                     const leftX = sheet.left + inset - hostRect.left;
                     const rightX = sheet.right - inset - hostRect.left;
