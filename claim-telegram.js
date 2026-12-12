@@ -194,6 +194,19 @@ function claimTelegramFormAction(locationId) {
   return id ? `/api/locations/${encodeURIComponent(id)}/claim-telegram` : '';
 }
 
+/**
+ * Browser navigations (Accept: text/html, or any non-JSON client) must 302
+ * to t.me. A JSON client can still ask for the URL in the body.
+ * Top-level GET navigation is what Chromium allows under form-action 'self'.
+ */
+function shouldRedirectClaimTelegram({ accept, redirect } = {}) {
+  const acceptText = String(accept || '');
+  if (acceptText.includes('text/html')) return true;
+  if (String(redirect || '') === '1') return true;
+  if (!acceptText.includes('application/json')) return true;
+  return false;
+}
+
 function isOwnContact(contact, from) {
   const contactUserId = Number(contact?.user_id);
   const fromId = Number(from?.id);
@@ -335,6 +348,7 @@ module.exports = {
   extractClaimStartToken,
   buildBotStartUrl,
   claimTelegramFormAction,
+  shouldRedirectClaimTelegram,
   isOwnContact,
   contactKeyboard,
   removeKeyboard,

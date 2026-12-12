@@ -26,6 +26,11 @@
         <a class="active" href="/register.html">Реєстрація</a>
       </nav>
 
+      <p id="webviewHint" class="mf-hint mf-hidden">Вхід через Google у вбудованому вікні не працює. Увійдіть логіном і паролем або відкрийте сторінку в Chrome чи Safari.</p>
+      <div id="alreadyIn" class="mf-telegram-box mf-hidden">
+        <p id="alreadyInText">Ви вже увійшли</p>
+        <a class="mf-btn mf-btn-dark" id="alreadyInContinue" href="/">Продовжити забирати картку</a>
+      </div>
       <div id="oauthBlock" class="mf-oauth mf-hidden">
         <div id="googleBtnSlot" class="mf-google-btn-slot mf-hidden"></div>
         <button type="button" class="mf-oauth-btn mf-hidden" id="appleBtn">Продовжити з Apple ID</button>
@@ -33,8 +38,8 @@
       <div id="oauthOr" class="mf-or mf-hidden">або логін Mapfix</div>
 
       <form id="registerForm" action="/register.html" method="post" autocomplete="on">
-        <p class="mf-label">Хто ви?</p>
-        <div class="mf-role" role="group" aria-label="Роль">
+        <p class="mf-label" id="rolePickerLabel">Хто ви?</p>
+        <div class="mf-role" id="rolePicker" role="group" aria-label="Роль">
           <button type="button" class="active" id="roleClientBtn" data-role="client">Я клієнт</button>
           <button type="button" id="roleProviderBtn" data-role="provider">Я майстер</button>
         </div>
@@ -44,7 +49,7 @@
         </select>
 
         <label class="mf-label" for="login">Логін Mapfix</label>
-        <input id="login" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" autocomplete="username" placeholder="напр. orenda_kvartyra" title="Лише латиниця, цифри, . _ -">
+        <input id="login" type="text" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="напр. orenda_kvartyra" title="Лише латиниця, цифри, . _ -">
         <p class="mf-hint">Лише латиниця: a–z, цифри, . _ - (не українською). Це логін Mapfix, не email Google.</p>
 
         <label class="mf-label" for="password">Пароль Mapfix</label>
@@ -58,17 +63,21 @@
         <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+380111111111">
         <p class="mf-hint">Після реєстрації ми підтвердимо картку дзвінком на номер з картки або кодом у Telegram. Сам збіг номера картку не передає.</p>
 
-        <label class="mf-label" for="email">Email (необовʼязково)</label>
-        <input id="email" type="email" autocomplete="email" placeholder="you@gmail.com">
+        <div id="emailField">
+          <label class="mf-label" for="email">Email (необовʼязково)</label>
+          <input id="email" type="email" autocomplete="email" placeholder="you@gmail.com">
+        </div>
 
         <div id="providerFields" class="mf-hidden">
           <label class="mf-label" for="companyName">Назва бізнесу</label>
           <input id="companyName" type="text" placeholder="напр. Швейний салон">
 
-          <label class="mf-label" for="categoryKey">Категорія (необовʼязково)</label>
-          <select id="categoryKey">
-            <option value="">— оберіть пізніше —</option>
-          </select>
+          <div id="categoryField">
+            <label class="mf-label" for="categoryKey">Категорія (необовʼязково)</label>
+            <select id="categoryKey">
+              <option value="">оберіть пізніше</option>
+            </select>
+          </div>
         </div>
 
         <button type="submit" class="mf-btn mf-btn-primary" id="submitBtn">Створити акаунт</button>
@@ -77,9 +86,14 @@
       <div id="registerShareSlot" class="mf-hidden"></div>
       <button type="button" class="mf-btn mf-btn-ghost mf-hidden" id="registerShareContinue">Перейти в кабінет</button>
 
+      <div id="claimAfter" class="mf-telegram-box mf-hidden">
+        <p id="claimAfterText">Заявку надіслано, ми зв’яжемося для підтвердження на номер із картки</p>
+        <a class="mf-btn mf-btn-dark" id="claimReturnBtn" href="/">Повернутися до картки</a>
+      </div>
+
       <div id="telegramAfter" class="mf-telegram-box mf-hidden">
-        <p id="telegramAfterText">Акаунт створено. Щоб отримувати коди входу в Telegram — відкрийте бота й натисніть Start.</p>
-        <a class="mf-btn mf-btn-dark" id="openTelegramBtn" href="#" target="_blank" rel="noopener">Відкрити Telegram-бота</a>
+        <p id="telegramAfterText">Акаунт створено. Щоб отримувати коди входу в Telegram, відкрийте бота й натисніть Start.</p>
+        <a class="mf-btn mf-btn-dark" id="openTelegramBtn" href="#">Відкрити Telegram-бота</a>
         <button type="button" class="mf-btn mf-btn-ghost" id="skipTelegramBtn">Продовжити без Telegram</button>
       </div>
 
@@ -89,6 +103,7 @@
   </div>
 
   <script src="/mf-analytics.js?v=3"></script>
+  <script src="/js/auth-flow.js"></script>
   <script src="/js/master-share.js?v=1"></script>
   <script>
     const roleSel = document.getElementById('role');
@@ -99,40 +114,50 @@
     const telegramAfter = document.getElementById('telegramAfter');
     let oauthConfig = { googleEnabled: false, appleEnabled: false };
     let pendingRedirectRole = 'client';
+    let alreadySignedIn = false;
 
     function showMsg(text, ok) {
       message.textContent = text;
       message.className = 'msg ' + (ok ? 'ok' : 'err');
     }
 
+    const registerParams = new URLSearchParams(location.search);
+    const flow = window.MapfixAuthFlow.claimRegistrationState(registerParams);
+    const nextRaw = flow.next || registerParams.get('next') || '';
+    const phonePrefill = flow.phone;
+
     function setRole(role) {
+      if (flow.roleLocked && role !== 'provider') role = 'provider';
       roleSel.value = role;
       document.getElementById('roleClientBtn').classList.toggle('active', role === 'client');
       document.getElementById('roleProviderBtn').classList.toggle('active', role === 'provider');
       providerFields.classList.toggle('mf-hidden', role !== 'provider');
+      const company = document.getElementById('companyName');
+      if (company) company.required = role === 'provider';
     }
 
-    document.getElementById('roleClientBtn').onclick = () => setRole('client');
-    document.getElementById('roleProviderBtn').onclick = () => setRole('provider');
-    const registerParams = new URLSearchParams(location.search);
-    const nextRaw = registerParams.get('next') || '';
-    const phonePrefill = (registerParams.get('phone') || '').trim();
-    if (phonePrefill) {
-      document.getElementById('phone').value = phonePrefill;
-    }
-    if (registerParams.get('role') === 'provider') {
-      setRole('provider');
-      const sub = document.getElementById('registerSub');
-      if (sub) {
-        if (nextRaw.includes('claim=1')) {
-          document.getElementById('phone').required = true;
-        }
-        sub.textContent = nextRaw.includes('claim=1')
-          ? 'Створіть акаунт майстра. Сам збіг номера картку не передає. Далі підтвердження: код у Telegram або дзвінок на номер з картки.'
-          : 'Створіть акаунт майстра — потім зможете додати свій заклад на карту.';
-      }
-    } else {
+    document.getElementById('roleClientBtn').onclick = () => {
+      if (flow.roleLocked) return;
       setRole('client');
+    };
+    document.getElementById('roleProviderBtn').onclick = () => setRole('provider');
+    setRole(flow.role);
+    if (phonePrefill) document.getElementById('phone').value = phonePrefill;
+    if (flow.phoneRequired) document.getElementById('phone').required = true;
+    if (flow.roleLocked) {
+      document.getElementById('rolePickerLabel').classList.add('mf-hidden');
+      document.getElementById('rolePicker').classList.add('mf-hidden');
+    }
+    if (flow.hideOptionalFields) {
+      document.getElementById('emailField').classList.add('mf-hidden');
+      document.getElementById('categoryField').classList.add('mf-hidden');
+    }
+    if (flow.claiming && flow.title) {
+      document.getElementById('companyName').value = flow.title;
+    }
+    if (flow.subtitle) {
+      const sub = document.getElementById('registerSub');
+      if (sub) sub.textContent = flow.subtitle;
     }
 
     (function logClaimRegistrationStarted() {
@@ -158,14 +183,7 @@
     })();
 
     function safeNextPath() {
-      try {
-        const next = registerParams.get('next') || '';
-        if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '';
-        if (next.includes('://')) return '';
-        return next.slice(0, 300);
-      } catch (_) {
-        return '';
-      }
+      return window.MapfixAuthFlow.safeNextPath(registerParams.get('next') || '');
     }
 
     function authLink(path, extraParams) {
@@ -197,23 +215,19 @@
     });
     document.querySelectorAll('a[href="/register.html"]').forEach((a) => {
       a.href = authLink('/register.html', {
-        role: registerParams.get('role') || '',
+        role: flow.role || '',
         phone: phonePrefill || '',
+        title: flow.title || '',
+        utm_source: registerParams.get('utm_source') || '',
       });
     });
 
     function redirectByRole(role) {
-      const next = safeNextPath();
-      if (next) {
-        location.href = next;
-        return;
-      }
-      if (role === 'admin' || role === 'provider') location.href = '/admin';
-      else if (role === 'client') location.href = '/client';
-      else location.href = '/';
+      location.href = window.MapfixAuthFlow.loginRedirectHref(safeNextPath(), role);
     }
 
     async function loadCategories() {
+      if (flow.hideOptionalFields) return;
       try {
         const res = await fetch('/api/data?t=' + Date.now(), { cache: 'no-store' });
         const data = await res.json();
@@ -276,6 +290,12 @@
 
     async function setupGoogleButton() {
       const slot = document.getElementById('googleBtnSlot');
+      if (window.MapfixAuthFlow.isInAppWebView(navigator.userAgent)) {
+        slot.classList.add('mf-hidden');
+        const hint = document.getElementById('webviewHint');
+        if (hint) hint.classList.remove('mf-hidden');
+        return;
+      }
       if (!oauthConfig.googleEnabled || !oauthConfig.googleClientId) {
         slot.classList.add('mf-hidden');
         return;
@@ -291,6 +311,7 @@
               credential: response.credential,
               role: roleSel.value,
               companyName: document.getElementById('companyName').value.trim(),
+              next: safeNextPath(),
             });
           } catch (err) {
             showMsg(err.message, false);
@@ -344,6 +365,7 @@
             role: roleSel.value,
             companyName: document.getElementById('companyName').value.trim() || fullName,
             name: fullName,
+            next: safeNextPath(),
           });
         } catch (err) {
           if (err?.error !== 'popup_closed_by_user') {
@@ -360,23 +382,30 @@
       } catch (_) {
         return;
       }
+      if (alreadySignedIn) return;
       const block = document.getElementById('oauthBlock');
       const or = document.getElementById('oauthOr');
-      const show = oauthConfig.googleEnabled || oauthConfig.appleEnabled;
+      const webView = window.MapfixAuthFlow.isInAppWebView(navigator.userAgent);
+      const googleOk = oauthConfig.googleEnabled && !webView;
+      const show = googleOk || oauthConfig.appleEnabled;
       block.classList.toggle('mf-hidden', !show);
       or.classList.toggle('mf-hidden', !show);
+      if (webView && oauthConfig.googleEnabled) {
+        const hint = document.getElementById('webviewHint');
+        if (hint) hint.classList.remove('mf-hidden');
+      }
 
       const sub = document.getElementById('registerSub');
-      if (sub) {
+      if (sub && !flow.claiming) {
         if (show) {
           const parts = [];
-          if (oauthConfig.googleEnabled) parts.push('Google');
+          if (googleOk) parts.push('Google');
           if (oauthConfig.appleEnabled) parts.push('Apple');
           sub.textContent =
             'Створіть акаунт Mapfix через ' +
             parts.join(' / ') +
             ' або логіном і паролем цього сервісу.';
-        } else {
+        } else if (!flow.subtitle) {
           sub.textContent = 'Створіть акаунт логіном і паролем Mapfix.';
         }
       }
@@ -392,9 +421,19 @@
     registerForm.onsubmit = async (e) => {
       e.preventDefault();
       message.className = 'msg';
-      const loginVal = document.getElementById('login').value.trim().toLowerCase();
+      let loginVal = document.getElementById('login').value.trim().toLowerCase();
       if (!/^[a-z0-9._-]{3,32}$/.test(loginVal)) {
-        showMsg('Логін лише латиницею: a–z, цифри, . _ - (напр. orenda_kvartyra). Українською логін не можна.', false);
+        const suggestion = window.MapfixAuthFlow.suggestLoginFromContext({
+          login: loginVal,
+          companyName: document.getElementById('companyName').value,
+          phone: document.getElementById('phone').value,
+        });
+        if (suggestion && suggestion !== loginVal) {
+          document.getElementById('login').value = suggestion;
+          showMsg('Логін записано латиницею: ' + suggestion + '. Перевірте і натисніть «Створити акаунт» ще раз.', false);
+          return;
+        }
+        showMsg(window.MapfixAuthFlow.LOGIN_HINT, false);
         return;
       }
       submitBtn.disabled = true;
@@ -442,6 +481,16 @@
           cont.classList.remove('mf-hidden');
           cont.onclick = () => redirectByRole(pendingRedirectRole);
           showMsg(data.message || 'Акаунт створено', true);
+        } else if (flow.claiming) {
+          registerForm.classList.add('mf-hidden');
+          document.getElementById('oauthBlock').classList.add('mf-hidden');
+          document.getElementById('oauthOr').classList.add('mf-hidden');
+          const claimAfter = document.getElementById('claimAfter');
+          claimAfter.classList.remove('mf-hidden');
+          document.getElementById('claimAfterText').textContent = window.MapfixAuthFlow.CLAIM_SENT_MESSAGE;
+          const back = document.getElementById('claimReturnBtn');
+          back.href = safeNextPath() || '/';
+          showMsg(window.MapfixAuthFlow.CLAIM_SENT_MESSAGE, true);
         } else if (data.telegramLink?.botUrl && !(Number(data.claimedCount) > 0 && nextRaw.includes('claim=1'))) {
           registerForm.classList.add('mf-hidden');
           document.getElementById('oauthBlock').classList.add('mf-hidden');
@@ -479,6 +528,25 @@
       input.type = show ? 'text' : 'password';
       document.querySelector('#passwordToggle .eye-label').textContent = show ? 'Сховати' : 'Показати';
     };
+
+    function showAlreadySignedIn() {
+      alreadySignedIn = true;
+      registerForm.classList.add('mf-hidden');
+      document.getElementById('oauthBlock').classList.add('mf-hidden');
+      document.getElementById('oauthOr').classList.add('mf-hidden');
+      const box = document.getElementById('alreadyIn');
+      box.classList.remove('mf-hidden');
+      document.getElementById('alreadyInContinue').href = safeNextPath() || '/';
+    }
+
+    if (flow.claiming) {
+      fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.loggedIn) showAlreadySignedIn();
+        })
+        .catch(() => {});
+    }
 
     loadCategories();
     initOauth();

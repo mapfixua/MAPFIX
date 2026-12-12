@@ -137,8 +137,10 @@ test('card page has nearby category links and a claim CTA with utm_source=card_c
   assert.match(html, /Манікюр/);
   assert.match(html, /\/kyiv\/repair/);
   assert.match(html, /Ремонт/);
-  assert.match(html, /Забрати картку бізнесу/);
-  assert.match(html, /Безкоштовно\. Реєстрація за номером телефону/);
+  assert.match(html, /Забрати картку/);
+  assert.doesNotMatch(html, /Забрати картку бізнесу/);
+  assert.match(html, /Безкоштовно\. Підтвердження дзвінком або кодом у Telegram/);
+  assert.match(html, /<a [^>]*href="[^"]*claim-telegram"/);
   assert.match(html, /utm_source=card_cta/);
   assert.match(html, /register\.html/);
 });
@@ -195,8 +197,13 @@ test('retired erotic-massage landings 301 to the card', () => {
 test('the map app keeps the nearby block and hides the discreet sub from ordinary browse', () => {
   const app = fs.readFileSync(path.join(__dirname, '../public/js/mapfix-app.js'), 'utf8');
   assert.match(app, /Шукаєте майстра поруч\?/);
-  assert.match(app, /utm_source=card_cta/);
-  assert.match(app, /Забрати картку бізнесу/);
+  assert.match(app, /params\.set\('utm_source', 'card_cta'\)/);
+  assert.match(app, /Забрати картку/);
+  assert.match(app, /Забрати через Telegram/);
+  assert.match(app, /claimResultIsVisible/);
+  assert.match(app, /claimResultToast/);
+  assert.doesNotMatch(app, /card-claim-tg-form/);
+  assert.doesNotMatch(app, /Забрати картку бізнесу/);
   assert.match(app, /data-claim-cta/);
   assert.match(app, /claim-self/);
   assert.match(app, /Заявку надіслано, ми зателефонуємо на номер з картки/);

@@ -29,6 +29,7 @@
         <a href="/register.html" id="navRegister">Реєстрація</a>
       </nav>
 
+      <p id="webviewHint" class="mf-hint mf-hidden">Вхід через Google у вбудованому вікні не працює. Увійдіть логіном і паролем або відкрийте сторінку в Chrome чи Safari.</p>
       <div id="oauthBlock" class="mf-oauth mf-hidden">
         <div id="googleBtnSlot" class="mf-google-btn-slot mf-hidden"></div>
         <button type="button" class="mf-oauth-btn mf-hidden" id="appleBtn">Продовжити з Apple ID</button>
@@ -82,6 +83,7 @@
   </div>
 
   <script src="/mf-analytics.js?v=3"></script>
+  <script src="/js/auth-flow.js"></script>
   <script>
     const classicForm = document.getElementById('classicForm');
     const message = document.getElementById('message');
@@ -133,25 +135,16 @@
     }
 
     function redirectByRole(role) {
+      location.href = window.MapfixAuthFlow.loginRedirectHref(safeNextPath(), role);
+    }
+
+    function oauthNextFields(roleFallback) {
       const next = safeNextPath();
-      if (next) {
-        const pathOnly = next.split('?')[0] || '/';
-        if ((pathOnly === '/admin' || pathOnly.startsWith('/admin')) && (role === 'admin' || role === 'provider')) {
-          location.href = next;
-          return;
-        }
-        if ((pathOnly === '/client' || pathOnly.startsWith('/client')) && role === 'client') {
-          location.href = next;
-          return;
-        }
-        if (pathOnly === '/' || pathOnly === '/index.html' || pathOnly === '') {
-          location.href = next.startsWith('/') ? next : '/';
-          return;
-        }
-      }
-      if (role === 'admin' || role === 'provider') location.href = '/admin';
-      else if (role === 'client') location.href = '/client';
-      else location.href = '/';
+      const claim = next.includes('claim=1');
+      return {
+        role: claim ? 'provider' : roleFallback,
+        next: next,
+      };
     }
 
     function showError(text, html) {
@@ -339,6 +332,12 @@
 
     async function setupGoogleButton() {
       const slot = document.getElementById('googleBtnSlot');
+      if (window.MapfixAuthFlow.isInAppWebView(navigator.userAgent)) {
+        slot.classList.add('mf-hidden');
+        const hint = document.getElementById('webviewHint');
+        if (hint) hint.classList.remove('mf-hidden');
+        return;
+      }
       if (!oauthConfig.googleEnabled || !oauthConfig.googleClientId) {
         slot.classList.add('mf-hidden');
         return;
@@ -350,7 +349,7 @@
         client_id: oauthConfig.googleClientId,
         callback: async (response) => {
           try {
-            await finishOauth('/api/auth/google', { credential: response.credential, role: 'client' });
+            await finishOauth('/api/auth/google', Object.assign({ credential: response.credential }, oauthNextFields('client')));
           } catch (err) {
             showError(err.message);
           }
@@ -396,13 +395,12 @@
           const fullName = response.user?.name
             ? [response.user.name.firstName, response.user.name.lastName].filter(Boolean).join(' ')
             : '';
-          await finishOauth('/api/auth/apple', {
+          await finishOauth('/api/auth/apple', Object.assign({
             idToken: response.authorization?.id_token,
             rawNonce,
             user: response.user,
             name: fullName,
-            role: 'client',
-          });
+          }, oauthNextFields('client')));
         } catch (err) {
           if (err?.error !== 'popup_closed_by_user') showError(err.message || 'Apple Sign In скасовано');
         }
@@ -423,9 +421,15 @@
         telegramConfigured = false;
       }
 
-      const showOauth = oauthConfig.googleEnabled || oauthConfig.appleEnabled;
+      const webView = window.MapfixAuthFlow.isInAppWebView(navigator.userAgent);
+      const googleOk = oauthConfig.googleEnabled && !webView;
+      const showOauth = googleOk || oauthConfig.appleEnabled;
       document.getElementById('oauthBlock').classList.toggle('mf-hidden', !showOauth);
       document.getElementById('oauthOr').classList.toggle('mf-hidden', !showOauth);
+      if (webView && oauthConfig.googleEnabled) {
+        const hint = document.getElementById('webviewHint');
+        if (hint) hint.classList.remove('mf-hidden');
+      }
       document.getElementById('telegramBlock').classList.toggle('mf-hidden', !telegramConfigured);
       updateSubtitle();
 

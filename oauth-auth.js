@@ -7,6 +7,7 @@
 
 const crypto = require('crypto');
 const { supabaseClient, USERS_TABLE, mapUserRow, toUserRow } = require('./supabaseClient.js');
+const { oauthSignupRole } = require('./public/js/auth-flow.js');
 
 let googleCertsCache = { expiresAt: 0, byKid: {} };
 let appleKeysCache = { expiresAt: 0, byKid: {} };
@@ -356,7 +357,7 @@ async function createOauthUser({
   return { user, companyName: role === 'provider' ? companyName || name || login : null };
 }
 
-async function signInWithGoogle({ idToken, role, companyName }) {
+async function signInWithGoogle({ idToken, role, companyName, next }) {
   const verified = await verifyGoogleIdToken(idToken);
   if (!verified.ok) return verified;
   if (!verified.email || !verified.emailVerified) {
@@ -368,8 +369,10 @@ async function signInWithGoogle({ idToken, role, companyName }) {
     email: verified.email,
   });
 
-  // Never allow elevating to admin via OAuth body; provider only with company intent from register.
-  const safeRole = role === 'provider' && companyName ? 'provider' : 'client';
+  // Never allow elevating to admin via OAuth body.
+  // Provider sticks when the form asked for it, or the return path is a claim,
+  // even if the company name was not typed yet.
+  const safeRole = oauthSignupRole({ role, next });
 
   let created = false;
   let profileCompany = null;
@@ -398,7 +401,7 @@ async function signInWithGoogle({ idToken, role, companyName }) {
   return { ok: true, user, created, profileCompany, provider: 'google' };
 }
 
-async function signInWithApple({ idToken, rawNonce, role, companyName, name }) {
+async function signInWithApple({ idToken, rawNonce, role, companyName, name, next }) {
   if (!rawNonce) return { ok: false, error: 'invalid_nonce' };
   const verified = await verifyAppleIdToken(idToken, rawNonce);
   if (!verified.ok) return verified;
@@ -411,7 +414,7 @@ async function signInWithApple({ idToken, rawNonce, role, companyName, name }) {
     email: verified.email,
   });
 
-  const safeRole = role === 'provider' && companyName ? 'provider' : 'client';
+  const safeRole = oauthSignupRole({ role, next });
 
   let created = false;
   let profileCompany = null;
@@ -446,4 +449,5 @@ module.exports = {
   isAppleAuthConfigured,
   signInWithGoogle,
   signInWithApple,
+  oauthSignupRole,
 };

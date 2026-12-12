@@ -70,6 +70,10 @@ function cardClaimRegisterHref(loc) {
     utm_source: 'card_cta',
     next,
   });
+  const phone = String(loc?.phonePrefill || '').trim();
+  if (phone) params.set('phone', phone.slice(0, 32));
+  const title = String(loc?.title || '').trim().slice(0, 120);
+  if (title) params.set('title', title);
   return `/register.html?${params.toString()}`;
 }
 
@@ -140,17 +144,20 @@ function buildClaimInvite({ claimed, views, calls } = {}) {
     stats,
     benefits: ['Редагувати інформацію й контакти', 'Додавати фото та послуги'],
     note: 'Без абонплати та комісій за дзвінки',
-    cta: 'Забрати картку бізнесу',
-    sub: 'Безкоштовно. Реєстрація за номером телефону',
+    cta: 'Забрати картку',
+    sub: 'Безкоштовно. Підтвердження дзвінком або кодом у Telegram',
   };
+}
+
+function claimTelegramHref(loc) {
+  const id = String(loc?.id || '').trim();
+  return id ? `/api/locations/${encodeURIComponent(id)}/claim-telegram` : '';
 }
 
 function claimTelegramCtaHtml(loc) {
   const id = escapeHtmlAttr(String(loc?.id || ''));
-  const action = escapeHtmlAttr(`/api/locations/${encodeURIComponent(String(loc?.id || ''))}/claim-telegram`);
-  return `<form class="card-claim-tg-form" method="post" action="${action}">
-    <button type="submit" class="card-nearby-btn card-claim-btn-tg" data-claim-tg="1" data-location-id="${id}">Забрати через Telegram</button>
-  </form>`;
+  const href = escapeHtmlAttr(claimTelegramHref(loc));
+  return `<a class="card-nearby-btn card-claim-btn-tg" href="${href}" data-claim-tg="1" data-location-id="${id}">Забрати через Telegram</a>`;
 }
 
 function claimCtaControlsHtml(loc, invite) {
@@ -169,15 +176,14 @@ function claimDesktopDockHtml(loc) {
   if (!loc || loc.providerId) return '';
   const href = escapeHtmlAttr(cardClaimRegisterHref(loc));
   const id = escapeHtmlAttr(String(loc?.id || ''));
-  const action = escapeHtmlAttr(`/api/locations/${encodeURIComponent(String(loc?.id || ''))}/claim-telegram`);
+  const action = escapeHtmlAttr(claimTelegramHref(loc));
   return `<div class="card-claim-dock-inner">
     <p class="card-claim-dock-label">Це ваш бізнес?</p>
     <div class="card-claim-dock-actions">
       <a class="card-nearby-btn card-claim-btn card-claim-dock-btn" href="${href}" data-claim-cta="1" data-location-id="${id}">Забрати картку</a>
-      <form class="card-claim-tg-form card-claim-dock-tg" method="post" action="${action}">
-        <button type="submit" class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" data-claim-tg="1" data-location-id="${id}">Через Telegram</button>
-      </form>
+      <a class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" href="${action}" data-claim-tg="1" data-location-id="${id}">Забрати через Telegram</a>
     </div>
+    <p class="card-claim-result card-claim-dock-result" data-claim-result hidden></p>
   </div>`;
 }
 

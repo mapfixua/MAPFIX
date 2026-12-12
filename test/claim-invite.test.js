@@ -69,8 +69,10 @@ test('50+ views shows views and call clicks, including a honest zero', () => {
 test('invite CTA uses the new wording, utm_source=card_cta and benefit copy', () => {
   const result = invite.buildClaimInvite({ views: 12, calls: 0 });
   const html = invite.cardNearbyCtaHtml({ id: 'loc-imp-1' }, result);
-  assert.match(html, /Забрати картку бізнесу/);
-  assert.match(html, /Безкоштовно\. Реєстрація за номером телефону/);
+  assert.match(html, /Забрати картку/);
+  assert.doesNotMatch(html, /Забрати картку бізнесу/);
+  assert.match(html, /Безкоштовно\. Підтвердження дзвінком або кодом у Telegram/);
+  assert.doesNotMatch(html, /Реєстрація за номером телефону/);
   assert.match(html, /utm_source=card_cta/);
   assert.match(html, /data-claim-cta="1"/);
   assert.match(html, /Редагувати інформацію й контакти/);
@@ -78,6 +80,17 @@ test('invite CTA uses the new wording, utm_source=card_cta and benefit copy', ()
   assert.match(html, /Без абонплати та комісій за дзвінки/);
   assert.doesNotMatch(html, /Це ваш салон\? Заберіть картку безкоштовно/);
   assert.equal(invite.cardClaimRegisterHref({ id: 'loc-imp-1' }).includes('role=provider'), true);
+  const href = invite.cardClaimRegisterHref({
+    id: 'loc-imp-1',
+    title: 'Швейний салон',
+    phonePrefill: '+380501112233',
+  });
+  const url = new URL(href, 'https://mapfix.local');
+  assert.equal(url.searchParams.get('role'), 'provider');
+  assert.equal(url.searchParams.get('utm_source'), 'card_cta');
+  assert.equal(url.searchParams.get('phone'), '+380501112233');
+  assert.equal(url.searchParams.get('title'), 'Швейний салон');
+  assert.equal(url.searchParams.get('next'), '/p/loc-imp-1?claim=1');
 });
 
 test('ukTimes uses Ukrainian plural forms', () => {
@@ -163,7 +176,10 @@ test('desktop dock is a compact visible CTA and stays off claimed cards', () => 
   const html = invite.claimDesktopDockHtml({ id: 'loc-imp-23eb9d07' });
   assert.match(html, /Це ваш бізнес\?/);
   assert.match(html, /Забрати картку/);
-  assert.match(html, /Через Telegram/);
+  assert.match(html, /Забрати через Telegram/);
+  assert.match(html, /data-claim-result/);
+  assert.doesNotMatch(html, /method="post"/);
+  assert.doesNotMatch(html, /target="_blank"/);
   assert.match(html, /data-claim-cta="1"/);
   assert.match(html, /data-claim-tg="1"/);
   assert.match(html, /utm_source=card_cta/);
