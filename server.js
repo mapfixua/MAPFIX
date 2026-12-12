@@ -1100,7 +1100,7 @@ async function handleOwnerClaim(req, { locationId, user, submittedPhone, mode, c
       body: {
         ok: true,
         needsRegister: true,
-        registerUrl: claimInvite.cardClaimRegisterHref({ id: locationId }),
+        registerUrl: claimRegisterPath(locationId, submittedPhone, { title: loc.title }),
         loginUrl: '/login.html?next=' + encodeURIComponent(claimReturnPath(locationId)),
         message: 'Створіть акаунт майстра. Після цього ми підтвердимо картку дзвінком на номер з картки або кодом у Telegram.',
       },
@@ -1846,6 +1846,7 @@ app.post('/api/auth/google', authRateLimit, async (req, res) => {
       idToken: req.body?.credential || req.body?.idToken,
       role: req.body?.role,
       companyName: req.body?.companyName,
+      next: req.body?.next,
     });
     await finishOauthSignIn(req, res, result);
   } catch (err) {
@@ -1862,6 +1863,7 @@ app.post('/api/auth/apple', authRateLimit, async (req, res) => {
       role: req.body?.role,
       companyName: req.body?.companyName,
       name: req.body?.name || req.body?.fullName,
+      next: req.body?.next,
     });
     await finishOauthSignIn(req, res, result);
   } catch (err) {
@@ -5361,12 +5363,13 @@ function claimReturnPath(locationId) {
   return `/p/${encodeURIComponent(locationId)}?claim=1`;
 }
 
-function claimRegisterPath(locationId, phone) {
-  let url =
-    '/register.html?role=provider&next=' + encodeURIComponent(claimReturnPath(locationId));
+function claimRegisterPath(locationId, phone, extra = {}) {
   const formatted = formatLocationPhone(phone);
-  if (formatted) url += '&phone=' + encodeURIComponent(formatted);
-  return url;
+  return claimInvite.cardClaimRegisterHref({
+    id: locationId,
+    title: extra && extra.title ? extra.title : '',
+    phonePrefill: formatted || '',
+  });
 }
 
 async function adoptListingPhoneIfEmpty(user, listingPhone) {
@@ -5450,7 +5453,7 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
       return res.status(401).json({
         error: 'Увійдіть, щоб забрати картку',
         needsRegister: true,
-        registerUrl: claimRegisterPath(locationId, ''),
+        registerUrl: claimRegisterPath(locationId, req.body?.phone || ''),
       });
     }
     if (user.role === 'admin') {
@@ -5484,7 +5487,7 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/locations/:id/claim-telegram', claimRateLimit, async (req, res) => {
+async function handleClaimTelegram(req, res) {
   try {
     const locationId = String(req.params.id || '').trim();
     const data = await readData();
@@ -5501,8 +5504,12 @@ app.post('/api/locations/:id/claim-telegram', claimRateLimit, async (req, res) =
     }
     const botUrl = claimTelegram.buildBotStartUrl(signed.token);
     res.set('Cache-Control', 'no-store');
-    const wantsHtml = String(req.headers.accept || '').includes('text/html');
-    if (wantsHtml || req.query.redirect === '1' || !String(req.headers.accept || '').includes('application/json')) {
+    if (
+      claimTelegram.shouldRedirectClaimTelegram({
+        accept: req.headers.accept,
+        redirect: req.query.redirect,
+      })
+    ) {
       return res.redirect(302, botUrl);
     }
     return res.json({ ok: true, botUrl, expiresAt: signed.expiresAt });
@@ -5510,7 +5517,10 @@ app.post('/api/locations/:id/claim-telegram', claimRateLimit, async (req, res) =
     console.error('[claim-telegram]', err);
     res.status(500).json({ error: 'Не вдалося відкрити Telegram' });
   }
-});
+}
+
+app.get('/api/locations/:id/claim-telegram', claimRateLimit, handleClaimTelegram);
+app.post('/api/locations/:id/claim-telegram', claimRateLimit, handleClaimTelegram);
 
 app.get('/api/auth/claim-login', async (req, res) => {
   try {

@@ -145,6 +145,37 @@ test('home, map, card, search, claim and analytics notrack', async () => {
   assert.match(broken.text, /Некоректний запит/);
 });
 
+test('GET claim-telegram redirects the browser to Telegram', async () => {
+  const missing = await request('GET', '/api/locations/no-such-card/claim-telegram', {
+    headers: { Accept: 'text/html' },
+  });
+  assert.equal(missing.status, 404);
+  assert.match(missing.text, /Локацію не знайдено/);
+
+  const unclaimed = (data.mockLocations || []).find(
+    (row) => row && row.id && !row.deletedAt && !row.providerId && !isPublicTestLocation(row)
+  );
+  assert.ok(unclaimed, 'у data.json має бути незабрана картка');
+  const res = await request(
+    'GET',
+    '/api/locations/' + encodeURIComponent(unclaimed.id) + '/claim-telegram',
+    { headers: { Accept: 'text/html' } }
+  );
+  assert.equal(res.status, 302);
+  assert.match(res.headers.location || '', /^https:\/\/t\.me\//);
+  assert.equal(res.headers['cache-control'], 'no-store');
+
+  const json = await request(
+    'GET',
+    '/api/locations/' + encodeURIComponent(unclaimed.id) + '/claim-telegram',
+    { headers: { Accept: 'application/json' } }
+  );
+  assert.equal(json.status, 200);
+  const body = JSON.parse(json.text);
+  assert.equal(body.ok, true);
+  assert.match(body.botUrl, /^https:\/\/t\.me\//);
+});
+
 test('registration is rate limited', async () => {
   let limited = 0;
   for (let i = 0; i < 45; i += 1) {

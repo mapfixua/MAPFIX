@@ -2482,7 +2482,40 @@
             function cardClaimRegisterHref(loc) {
                 const id = String(loc?.id || '').trim();
                 const next = id ? '/p/' + encodeURIComponent(id) + '?claim=1' : '/';
-                return '/register.html?role=provider&utm_source=card_cta&next=' + encodeURIComponent(next);
+                const params = new URLSearchParams();
+                params.set('role', 'provider');
+                params.set('utm_source', 'card_cta');
+                params.set('next', next);
+                const phone = String(loc?.phonePrefill || '').trim();
+                if (phone) params.set('phone', phone.slice(0, 32));
+                const title = String(loc?.title || '').trim().slice(0, 120);
+                if (title) params.set('title', title);
+                return '/register.html?' + params.toString();
+            }
+
+            function claimHrefFor(locationId) {
+                const loc = (window.mockLocations || []).find((l) => l.id === locationId) || { id: locationId };
+                const phone = String(document.getElementById('claimPhoneInput')?.value || '').trim();
+                return cardClaimRegisterHref(Object.assign({}, loc, phone ? { phonePrefill: phone } : null));
+            }
+
+            function claimPhoneFormHtml(loc) {
+                if (!loc || String(loc.phone || '').replace(/\D/g, '').length < 10) return '';
+                const locIdEsc = escapeHtml(loc.id);
+                return `<details class="card-claim-phone">
+                    <summary>Підтвердити номером з картки</summary>
+                    <form class="claim-phone-form" id="claimByPhoneForm" onsubmit="event.preventDefault(); event.stopPropagation(); submitClaimByPhone(event, '${locIdEsc}')">
+                        <input type="tel" id="claimPhoneInput" inputmode="tel" autocomplete="tel" placeholder="+380XXXXXXXXX" required>
+                        <p class="claim-phone-error" id="claimPhoneError" hidden></p>
+                        <button type="submit" class="action-btn btn-claim" id="claimLocBtn">Надіслати номер</button>
+                        <div class="claim-otp-box" hidden>
+                            <p class="claim-otp-hint"></p>
+                            <input type="text" class="claim-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код з Telegram">
+                            <button type="button" class="action-btn btn-claim claim-otp-btn" data-claim-otp="${locIdEsc}">Підтвердити код</button>
+                        </div>
+                        <p class="claim-phone-login">Уже є акаунт? <a href="${escapeHtml(claimLoginUrl(loc.id))}">Увійти</a></p>
+                    </form>
+                </details>`;
             }
 
             function cardClaimInviteHtml(loc) {
@@ -2498,9 +2531,9 @@
                     .map((item) => `<li>${escapeHtml(item)}</li>`)
                     .join('');
                 const note = invite?.note || 'Без абонплати та комісій за дзвінки';
-                const cta = invite?.cta || 'Забрати картку бізнесу';
-                const sub = invite?.sub || 'Безкоштовно. Реєстрація за номером телефону';
-                const tgAction = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
+                const cta = invite?.cta || 'Забрати картку';
+                const sub = invite?.sub || 'Безкоштовно. Підтвердження дзвінком або кодом у Telegram';
+                const tgHref = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
                 return `<div class="card-claim-invite" data-claim-invite="1">
                     <p class="card-claim-title">${escapeHtml(title)}</p>
                     ${stats}
@@ -2508,16 +2541,10 @@
                     <p class="card-claim-note">${escapeHtml(note)}</p>
                     <div class="card-nearby-cta card-claim-cta">
                         <a class="card-nearby-btn card-claim-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${escapeHtml(loc.id)}">${escapeHtml(cta)}</a>
-                        <form class="card-claim-tg-form" method="post" action="${escapeHtml(tgAction)}">
-                            <button type="submit" class="card-nearby-btn card-claim-btn-tg" data-claim-tg="1" data-location-id="${escapeHtml(loc.id)}">Забрати через Telegram</button>
-                        </form>
+                        <a class="card-nearby-btn card-claim-btn-tg" href="${escapeHtml(tgHref)}" data-claim-tg="1" data-location-id="${escapeHtml(loc.id)}">Забрати через Telegram</a>
                     </div>
                     <p class="card-claim-sub">${escapeHtml(sub)}</p>
-                    <div class="claim-otp-box" hidden>
-                        <p class="claim-otp-hint"></p>
-                        <input type="text" class="claim-otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код з Telegram">
-                        <button type="button" class="action-btn btn-claim claim-otp-btn" data-claim-otp="${escapeHtml(loc.id)}">Підтвердити код</button>
-                    </div>
+                    ${claimPhoneFormHtml(loc)}
                     <p class="card-claim-result" data-claim-result hidden></p>
                 </div>`;
             }
@@ -2525,15 +2552,14 @@
             function cardClaimDockHtml(loc) {
                 if (!loc || loc.providerId) return '';
                 const id = escapeHtml(loc.id);
-                const tgAction = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
+                const tgHref = '/api/locations/' + encodeURIComponent(loc.id) + '/claim-telegram';
                 return `<div class="card-claim-dock-inner">
                     <p class="card-claim-dock-label">Це ваш бізнес?</p>
                     <div class="card-claim-dock-actions">
                         <a class="card-nearby-btn card-claim-btn card-claim-dock-btn" href="${escapeHtml(cardClaimRegisterHref(loc))}" data-claim-cta="1" data-location-id="${id}">Забрати картку</a>
-                        <form class="card-claim-tg-form card-claim-dock-tg" method="post" action="${escapeHtml(tgAction)}">
-                            <button type="submit" class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" data-claim-tg="1" data-location-id="${id}">Через Telegram</button>
-                        </form>
+                        <a class="card-nearby-btn card-claim-btn-tg card-claim-dock-btn-tg" href="${escapeHtml(tgHref)}" data-claim-tg="1" data-location-id="${id}">Забрати через Telegram</a>
                     </div>
+                    <p class="card-claim-result card-claim-dock-result" data-claim-result hidden></p>
                 </div>`;
             }
 
@@ -3524,7 +3550,6 @@
                     window.masterCatalog?.[loc.cat]?.name || loc.cat || ''
                 );
                 const canOfferClaim = !loc.providerId;
-                const claimBannerHtml = claimBannerHtmlFor(loc);
 
                 renderLocationHero(loc);
 
@@ -3677,7 +3702,7 @@
                     <p class="profile-direct-call">${directCallCopy}</p>
                 `;
 
-                renderDetailBody(loc, { claimBannerHtml, mode });
+                renderDetailBody(loc, { mode });
                 decorateDockName();
 
                 const detailView = document.getElementById('sidebar-detail-view');
@@ -3823,6 +3848,9 @@
             }
 
             function showClaimOtpForm(message) {
+                document.querySelectorAll('details.card-claim-phone').forEach((el) => {
+                    el.open = true;
+                });
                 const boxes = document.querySelectorAll('.claim-otp-box');
                 boxes.forEach((box) => {
                     box.hidden = false;
@@ -4003,21 +4031,75 @@
                 });
             }
 
+            function claimResultIsVisible(el) {
+                if (!el || el.hidden) return false;
+                const style = window.getComputedStyle(el);
+                if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+                const rect = el.getBoundingClientRect();
+                if (rect.width < 8 || rect.height < 8) return false;
+                let node = el.parentElement;
+                while (node && node !== document.documentElement) {
+                    const st = window.getComputedStyle(node);
+                    if (st.display === 'none' || st.visibility === 'hidden') return false;
+                    const ox = st.overflow;
+                    const oy = st.overflowY;
+                    const clips = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || oy === 'hidden' || oy === 'auto' || oy === 'scroll';
+                    if (clips) {
+                        const parentRect = node.getBoundingClientRect();
+                        const visibleH = Math.min(rect.bottom, parentRect.bottom) - Math.max(rect.top, parentRect.top);
+                        const visibleW = Math.min(rect.right, parentRect.right) - Math.max(rect.left, parentRect.left);
+                        if (visibleH < 12 || visibleW < 12) return false;
+                    }
+                    node = node.parentElement;
+                }
+                return true;
+            }
+
+            function hideClaimToast() {
+                const toast = document.getElementById('claimResultToast');
+                if (!toast) return;
+                toast.hidden = true;
+                toast.textContent = '';
+                toast.classList.remove('is-error');
+            }
+
+            function showClaimToast(message, isError) {
+                let toast = document.getElementById('claimResultToast');
+                if (!toast) {
+                    toast = document.createElement('div');
+                    toast.id = 'claimResultToast';
+                    toast.className = 'claim-result-toast';
+                    toast.setAttribute('role', 'status');
+                    document.body.appendChild(toast);
+                }
+                toast.textContent = message;
+                toast.classList.toggle('is-error', Boolean(isError));
+                toast.hidden = false;
+            }
+
             function showClaimResult(message, isError) {
-                const box = document.querySelector('[data-claim-result]');
-                if (!box) {
-                    if (message) alert(message);
-                    return;
-                }
+                const boxes = Array.from(document.querySelectorAll('[data-claim-result]'));
                 if (!message) {
-                    box.hidden = true;
-                    box.textContent = '';
-                    box.classList.remove('is-error');
+                    boxes.forEach((box) => {
+                        box.hidden = true;
+                        box.textContent = '';
+                        box.classList.remove('is-error');
+                    });
+                    hideClaimToast();
                     return;
                 }
-                box.hidden = false;
-                box.textContent = message;
-                box.classList.toggle('is-error', Boolean(isError));
+                if (!boxes.length) {
+                    alert(message);
+                    return;
+                }
+                boxes.forEach((box) => {
+                    box.hidden = false;
+                    box.textContent = message;
+                    box.classList.toggle('is-error', Boolean(isError));
+                });
+                const anyVisible = boxes.some((box) => claimResultIsVisible(box));
+                if (!anyVisible) showClaimToast(message, isError);
+                else hideClaimToast();
             }
 
             window.startCardClaim = async function(locationId, event, opts = {}) {
@@ -4028,7 +4110,7 @@
                 if (!opts.fromQuery) trackLocationClick(locationId, 'claim_cta_click');
                 const u = State.currentUser;
                 if (!u) {
-                    location.href = withTrackingQuery(cardClaimRegisterHref({ id: locationId }));
+                    location.href = withTrackingQuery(claimHrefFor(locationId));
                     return;
                 }
                 if (u.role === 'admin') {
@@ -4076,12 +4158,10 @@
                 }
             };
 
-            // «Забрати через Telegram» is a plain form POST; log the click before the browser leaves.
-            document.addEventListener('submit', (event) => {
-                const form = event.target && event.target.closest?.('.card-claim-tg-form');
-                if (!form) return;
-                const btn = form.querySelector('[data-claim-tg]');
-                const locationId = btn?.getAttribute('data-location-id') || State.selectedLocation?.id;
+            document.addEventListener('click', (event) => {
+                const tg = event.target.closest?.('[data-claim-tg]');
+                if (!tg) return;
+                const locationId = tg.getAttribute('data-location-id') || State.selectedLocation?.id;
                 if (locationId) trackLocationClick(locationId, 'claim_cta_click');
             }, true);
 
@@ -4096,6 +4176,7 @@
                 }
                 if (!State.currentUser) {
                     trackLocationClick(locationId, 'claim_cta_click');
+                    if (link.tagName === 'A') link.href = withTrackingQuery(claimHrefFor(locationId));
                     return;
                 }
                 event.preventDefault();
@@ -4135,7 +4216,6 @@
                 const bodyBox = document.getElementById('detailBodyContent');
                 const orderBar = document.getElementById('detailOrderBar');
                 const priceEntries = Object.entries(loc.prices || {});
-                const claimBannerHtml = opts.claimBannerHtml || '';
                 syncClaimDock(loc, opts.mode);
                 const selectedService = defaultOrderServiceName(loc);
 
@@ -4255,7 +4335,6 @@
                                 <button type="button" class="action-btn btn-report" onclick="event.stopPropagation(); reportLocation('${escapeHtml(loc.id)}')">⚑ Скарга</button>
                                 ${manageLocationBtnHtml(loc)}
                             </div>
-                            ${claimBannerHtml}
                             ${opts.mode === 'preview' ? '' : cardNearbyMastersHtml(loc)}
                         </div>
                         <div class="profile-scroll-hint">Гортайте нижче ↓</div>

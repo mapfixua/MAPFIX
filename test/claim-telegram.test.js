@@ -203,12 +203,18 @@ test('invite block includes the Telegram claim option', () => {
     { id: 'loc-imp-23eb9d07', providerId: null },
     invite.buildClaimInvite({ claimed: false, views: 12, calls: 0 })
   );
-  assert.match(html, /Забрати картку бізнесу/);
+  assert.match(html, /Забрати картку/);
+  assert.doesNotMatch(html, /Забрати картку бізнесу/);
   assert.match(html, /Забрати через Telegram/);
   assert.match(html, /data-claim-tg="1"/);
-  assert.match(html, /\/api\/locations\/loc-imp-23eb9d07\/claim-telegram/);
-  assert.match(html, /method="post"/);
+  assert.match(html, /<a [^>]*href="\/api\/locations\/loc-imp-23eb9d07\/claim-telegram"/);
+  assert.doesNotMatch(html, /method="post"/);
+  assert.doesNotMatch(html, /target="_blank"/);
   assert.doesNotMatch(html, /start=loc-imp-23eb9d07(?:&|"|')/);
+  assert.equal(claim.shouldRedirectClaimTelegram({ accept: 'text/html' }), true);
+  assert.equal(claim.shouldRedirectClaimTelegram({ accept: '*/*' }), true);
+  assert.equal(claim.shouldRedirectClaimTelegram({ accept: 'application/json' }), false);
+  assert.equal(claim.shouldRedirectClaimTelegram({ accept: 'application/json', redirect: '1' }), true);
 });
 
 test('bot start with a valid token asks for the contact keyboard', async () => {

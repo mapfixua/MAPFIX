@@ -305,7 +305,26 @@
             color: var(--muted);
             line-height: 1.4;
         }
-        .card-claim-cta { margin: 10px 0 6px; }
+        .card-claim-cta {
+            margin: 10px 0 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .card-claim-cta .card-claim-btn,
+        .card-claim-cta .card-claim-btn-tg {
+            width: 100%;
+            box-sizing: border-box;
+            text-align: center;
+        }
+        .card-claim-phone { margin-top: 8px; }
+        .card-claim-phone summary {
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--muted);
+        }
+        .card-claim-phone .claim-phone-form { margin-top: 8px; }
         .card-claim-btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
         .card-claim-tg-form { margin: 8px 0 0; }
         .card-claim-btn-tg {
@@ -338,6 +357,25 @@
             color: #0f766e;
         }
         .card-claim-result.is-error { color: #b91c1c; }
+        .claim-result-toast {
+            position: fixed;
+            z-index: 80;
+            left: 16px;
+            right: 16px;
+            bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+            margin: 0 auto;
+            max-width: 420px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: #0f766e;
+            color: #fff;
+            font-size: 14px;
+            font-weight: 700;
+            line-height: 1.4;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+        }
+        .claim-result-toast.is-error { background: #b91c1c; }
+        .claim-result-toast[hidden] { display: none; }
         .category-card.active {
             border-color: var(--ink);
             background: #fff;
@@ -736,7 +774,7 @@
             border: 1.5px solid var(--ink);
             padding: 0 12px;
             font: inherit;
-            font-size: 15px;
+            font-size: 16px;
             background: #fff;
         }
         .claim-phone-error {
@@ -3016,7 +3054,7 @@
                 padding: 8px 10px;
                 text-align: center;
                 box-sizing: border-box;
-                white-space: nowrap;
+                white-space: normal;
             }
             #app-shell.poster-anchored #sidebar-detail-view.show.mode-dive .card-claim-dock-tg {
                 flex: 1 1 0;
