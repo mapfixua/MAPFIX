@@ -15,6 +15,7 @@ const {
   relaxUnpricedService,
 } = require('./search-ai.js');
 const taxonomy = require('./service-taxonomy.js');
+const mapCells = require('./map-cells.js');
 const {
   parseTelegramAdsPayload,
   buildTelegramImportCandidates,
@@ -2018,6 +2019,38 @@ app.get('/taxonomy.json', (_req, res) => {
   res.json(taxonomy.publicTaxonomy());
 });
 
+// Squares of the same public catalog /api/data already caches. One read of
+// that snapshot, then a slice. No extra Supabase select.
+app.get('/api/map/cells', async (req, res) => {
+  try {
+    const ids = mapCells.parseCellIds(req.query.ids);
+    if (!ids.length) return res.status(400).json({ error: 'Потрібні квадрати карти' });
+    res.set('Cache-Control', PUBLIC_JSON_CACHE);
+    const data = await readPublicData();
+    const cells = mapCells.locationsInCells(publicLocations(data.mockLocations), ids);
+    res.json({ cells });
+  } catch (err) {
+    console.error('[GET /api/map/cells]', err);
+    res.status(500).json({ error: 'Не вдалося прочитати квадрат карти' });
+  }
+});
+
+app.get('/api/map/index.json', async (req, res) => {
+  try {
+    res.set('Cache-Control', PUBLIC_JSON_CACHE);
+    const data = await readPublicData();
+    const locations = [];
+    for (const loc of publicLocations(data.mockLocations)) {
+      const slim = mapCells.slimMapLocation(loc);
+      if (slim) locations.push(slim);
+    }
+    res.json({ locations });
+  } catch (err) {
+    console.error('[GET /api/map/index.json]', err);
+    res.status(500).json({ error: 'Не вдалося прочитати індекс карти' });
+  }
+});
+
 // Readiness: one cheap read of locations. No error text in the body.
 app.get('/api/health', async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -2099,13 +2132,17 @@ app.get('/api/data', async (req, res) => {
       }),
     ]);
     const catalogClicks = clicksRes.ok ? clicksRes.clicks || {} : {};
-    const locations = publicLocations(data.mockLocations).map((loc) => {
-      const out = toPublicMapLocation(loc);
-      // Render-time only. The sentence is built from the full card, including
-      // hours, before those fields are dropped from the map payload.
-      if (isImportTemplateText(loc.text)) out.text = publicCardTextWithCredit(loc, data.masterCatalog);
-      return out;
-    });
+    // The map asks for the catalog only. Pins come from /api/map/cells.
+    const pointsOff = String(req.query.points || '') === '0';
+    const locations = pointsOff
+      ? []
+      : publicLocations(data.mockLocations).map((loc) => {
+          const out = toPublicMapLocation(loc);
+          // Render-time only. The sentence is built from the full card, including
+          // hours, before those fields are dropped from the map payload.
+          if (isImportTemplateText(loc.text)) out.text = publicCardTextWithCredit(loc, data.masterCatalog);
+          return out;
+        });
     // Public endpoint: never expose account/profile phones. The map only needs
     // the company name of providers that own a published card.
     const providerProfiles = {};
