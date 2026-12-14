@@ -90,11 +90,11 @@
             let lastErr;
             for (let attempt = 0; attempt < 3; attempt++) {
                 try {
-                    const res = await fetch('/api/data', { credentials: 'same-origin' });
+                    const res = await fetch('/api/data?points=0', { credentials: 'same-origin' });
                     if (!res.ok) throw new Error('Не вдалося завантажити каталог');
                     const data = await res.json();
                     window.masterCatalog = data.masterCatalog || {};
-                    window.mockLocations = data.mockLocations || [];
+                    if (!Array.isArray(window.mockLocations)) window.mockLocations = [];
                     window.providerProfiles = data.providerProfiles || {};
                     window.catalogClicks = data.catalogClicks || {};
                     const taxonomy = await taxonomyPromise;
@@ -139,6 +139,99 @@
             await leafletReady;
             // Paint map tiles after Leaflet is loaded — CSS/JS no longer block first paint.
             const map = L.map('map', { zoomControl: false }).setView([50.49, 30.33], 14);
+            // Same steps as map-cells.js. Screen cells, plus a margin, then more on pan.
+            const MAP_CELL_LAT = 0.02;
+            const MAP_CELL_LNG = 0.03;
+            function mapCellIdsForBounds(south, west, north, east) {
+                let s = Number(south);
+                let w = Number(west);
+                let n = Number(north);
+                let e = Number(east);
+                if (![s, w, n, e].every(Number.isFinite)) return [];
+                if (s > n) { const t = s; s = n; n = t; }
+                if (w > e) { const t = w; w = e; e = t; }
+                const i0 = Math.floor(s / MAP_CELL_LAT);
+                const i1 = Math.floor(n / MAP_CELL_LAT);
+                const j0 = Math.floor(w / MAP_CELL_LNG);
+                const j1 = Math.floor(e / MAP_CELL_LNG);
+                const rows = i1 - i0 + 1;
+                const cols = j1 - j0 + 1;
+                if (rows < 1 || cols < 1 || rows * cols > 200) return null;
+                const ids = [];
+                for (let i = i0; i <= i1; i += 1) {
+                    for (let j = j0; j <= j1; j += 1) ids.push(i + '_' + j);
+                }
+                return ids;
+            }
+            function mergeMapLocations(rows) {
+                const byId = new Map((window.mockLocations || []).map((loc) => [loc.id, loc]));
+                (rows || []).forEach((row) => {
+                    if (!row || !row.id) return;
+                    byId.set(row.id, Object.assign(byId.get(row.id) || {}, row));
+                });
+                window.mockLocations = Array.from(byId.values());
+            }
+            function needsCityIndex() {
+                return Boolean(
+                    State.area || State.category || State.subcategory || State.service || State.locationSearchQuery
+                );
+            }
+            function ensureCityIndex() {
+                if (window.__mapIndexLoaded) return Promise.resolve();
+                if (window.__mapIndexPromise) return window.__mapIndexPromise;
+                window.__mapIndexPromise = fetch('/api/map/index.json', { credentials: 'same-origin' })
+                    .then((res) => (res.ok ? res.json() : Promise.reject(new Error('index'))))
+                    .then((data) => {
+                        mergeMapLocations(data.locations || []);
+                        window.__mapIndexLoaded = true;
+                        try { syncUI(); } catch (_) {}
+                    })
+                    .catch(() => {
+                        window.__mapIndexPromise = null;
+                    });
+                return window.__mapIndexPromise;
+            }
+            function loadMapTiles() {
+                if (window.__mapIndexLoaded || !map.getBounds) return Promise.resolve();
+                if (!window.__loadedMapCells) window.__loadedMapCells = new Set();
+                if (!window.__pendingMapCells) window.__pendingMapCells = new Set();
+                const bounds = map.getBounds().pad(0.35);
+                const allIds = mapCellIdsForBounds(
+                    bounds.getSouth(),
+                    bounds.getWest(),
+                    bounds.getNorth(),
+                    bounds.getEast()
+                );
+                if (!allIds) return ensureCityIndex();
+                const ids = allIds.filter((id) => !window.__loadedMapCells.has(id) && !window.__pendingMapCells.has(id));
+                if (!ids.length) return Promise.resolve();
+                ids.forEach((id) => window.__pendingMapCells.add(id));
+                const url = '/api/map/cells?ids=' + ids.join(',');
+                return fetch(url, { credentials: 'same-origin' })
+                    .then((res) => (res.ok ? res.json() : null))
+                    .then((data) => {
+                        ids.forEach((id) => {
+                            window.__pendingMapCells.delete(id);
+                            window.__loadedMapCells.add(id);
+                        });
+                        const rows = [];
+                        Object.keys((data && data.cells) || {}).forEach((key) => {
+                            const list = data.cells[key];
+                            if (Array.isArray(list)) rows.push.apply(rows, list);
+                        });
+                        mergeMapLocations(rows);
+                        try { syncMapMarkers(); } catch (_) {}
+                    })
+                    .catch(() => {
+                        ids.forEach((id) => window.__pendingMapCells.delete(id));
+                    });
+            }
+            function scheduleMapTiles() {
+                clearTimeout(scheduleMapTiles.timer);
+                scheduleMapTiles.timer = setTimeout(() => { loadMapTiles(); }, 160);
+            }
+            map.on('moveend', scheduleMapTiles);
+            scheduleMapTiles();
             // ODbL: OSM tiles and imported OSM points need the visible credit.
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
@@ -5423,6 +5516,9 @@
             }
 
             function syncUI() {
+                if (needsCityIndex() && !window.__mapIndexLoaded && !window.__mapIndexPromise) {
+                    ensureCityIndex();
+                }
                 renderCatalogNav();
                 applyPageSeoFromState();
                 if (isMobileLayout() && navTitle) navTitle.textContent = sheetHeading();
@@ -5476,6 +5572,7 @@
 
             function syncMapMarkers() {
                 markersLayer.clearLayers();
+                if (!Array.isArray(window.mockLocations)) window.mockLocations = [];
                 window.mockLocations.forEach((loc) => {
                     loc.markerInstance = null;
                 });

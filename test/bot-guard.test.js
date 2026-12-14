@@ -33,6 +33,8 @@ test('only the public map and its data are watched', () => {
   assert.equal(isWatchedPath('/kyiv/beauty'), true);
   assert.equal(isWatchedPath('/p/loc-1'), true);
   assert.equal(isWatchedPath('/api/data'), true);
+  assert.equal(isWatchedPath('/api/map/cells'), true);
+  assert.equal(isWatchedPath('/api/map/index.json'), true);
   assert.equal(isWatchedPath('/api/locations/loc-1'), true);
   assert.equal(isWatchedPath('/sitemap.xml'), true);
   assert.equal(isWatchedPath('/api/me'), false);

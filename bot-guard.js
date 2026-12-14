@@ -48,6 +48,7 @@ function isWatchedPath(path) {
     value.startsWith('/kiev') ||
     value.startsWith('/p/') ||
     value === '/api/data' ||
+    value.startsWith('/api/map/') ||
     value.startsWith('/api/locations/')
   );
 }
