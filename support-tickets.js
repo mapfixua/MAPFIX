@@ -29,16 +29,9 @@ const deps = {
   sendTelegram: (...a) => require('./notifications.js').sendTelegramToChatId(...a),
   async getUserTelegramChatId(userId) {
     if (!userId) return null;
-    const { supabaseClient, USERS_TABLE } = require('./supabaseClient.js');
-    for (const column of ['telegram_id', 'telegramId']) {
-      const { data, error } = await supabaseClient
-        .from(USERS_TABLE)
-        .select(column)
-        .eq('id', userId)
-        .maybeSingle();
-      if (!error && data && data[column]) return Number(data[column]);
-    }
-    // Live users table may lack telegram_id; the bot stores the chat id on the used link token.
+    const { supabaseClient } = require('./supabaseClient.js');
+    // users.telegram_id is missing on the live table and answers 400.
+    // The chat id lives on the used link token.
     const { data: link } = await supabaseClient
       .from('telegram_link_tokens')
       .select('telegram_id')

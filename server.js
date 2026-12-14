@@ -1581,6 +1581,27 @@ async function recordAccountEvent(req, { type, user, method }) {
   });
 }
 
+function registerFailureReason(code) {
+  const reason = String(code || 'error')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 48);
+  return reason || 'error';
+}
+
+/** Failed signup only. No login, email, phone or password. Not a map request. */
+async function logRegisterFailure(req, code) {
+  const role = String(req.body?.role || '').trim();
+  const safeRole = role === 'provider' || role === 'client' ? role : '';
+  const path = String(req.body?.path || '').slice(0, 160);
+  await analyticsEvents.logEvent(req, {
+    type: 'register',
+    meta: { failed: 1, reason: registerFailureReason(code), role: safeRole },
+    path,
+    ...attributionArgs(req),
+  });
+}
+
 async function logClaimStage(req, locationId, stage) {
   if (stage !== 'success' && stage !== 'mismatch') return;
   await analyticsEvents.logEvent(req, {
@@ -1590,6 +1611,16 @@ async function logClaimStage(req, locationId, stage) {
     ...attributionArgs(req),
   });
 }
+
+app.post('/api/register/fail', authRateLimit, async (req, res) => {
+  try {
+    await logRegisterFailure(req, req.body?.reason || 'client');
+    res.json({ ok: true });
+  } catch (err) {
+    console.warn('[register/fail]', err.message);
+    res.json({ ok: true });
+  }
+});
 
 app.post('/api/register', authRateLimit, async (req, res) => {
   try {
@@ -1602,26 +1633,32 @@ app.post('/api/register', authRateLimit, async (req, res) => {
     const categoryKey = String(req.body.categoryKey || req.body.serviceCategory || '').trim();
 
     if (!login || !LOGIN_RE.test(login)) {
+      await logRegisterFailure(req, 'login_format');
       return res.status(400).json({
         error:
           'Логін: лише латинські літери, цифри, крапка, _ або - (3–32 символи). Українською не можна.',
       });
     }
     if (!password || String(password).length < 6 || String(password).length > 128) {
+      await logRegisterFailure(req, 'password_length');
       return res.status(400).json({ error: 'Пароль має містити від 6 до 128 символів' });
     }
     if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+      await logRegisterFailure(req, 'email');
       return res.status(400).json({ error: 'Некоректний email' });
     }
     if (!VALID_ROLES.includes(role)) {
+      await logRegisterFailure(req, 'role');
       return res.status(400).json({ error: "Роль має бути 'client' або 'provider'" });
     }
     if (role === 'provider' && !companyName) {
+      await logRegisterFailure(req, 'company');
       return res.status(400).json({ error: 'Для провайдера вкажіть назву компанії' });
     }
 
     const normalizedPhone = phoneRaw ? normalizePhone(phoneRaw) : '';
     if (phoneRaw && (!normalizedPhone || normalizedPhone.replace(/\D/g, '').length < 10)) {
+      await logRegisterFailure(req, 'phone');
       return res.status(400).json({ error: 'Вкажіть коректний номер телефону' });
     }
 
@@ -1646,6 +1683,7 @@ app.post('/api/register', authRateLimit, async (req, res) => {
         catalog
       );
       if (!resolvedCategory.ok) {
+        await logRegisterFailure(req, 'category');
         return res.status(400).json({ error: resolvedCategory.error });
       }
       serviceCategories = resolvedCategory.serviceCategories;
@@ -1660,9 +1698,11 @@ app.post('/api/register', authRateLimit, async (req, res) => {
       .maybeSingle();
     if (lookupError) {
       console.error(lookupError);
+      await logRegisterFailure(req, 'login_check');
       return res.status(500).json({ error: 'Помилка перевірки логіну' });
     }
     if (existingUser) {
+      await logRegisterFailure(req, 'login_taken');
       return res.status(409).json({ error: 'Користувач з таким логіном вже існує' });
     }
 
@@ -1682,11 +1722,14 @@ app.post('/api/register', authRateLimit, async (req, res) => {
     if (insertError) {
       console.error(insertError);
       if (insertError.code === '23505' && String(insertError.message).includes('email')) {
+        await logRegisterFailure(req, 'email_taken');
         return res.status(409).json({ error: 'Цей email уже використовується' });
       }
       if (insertError.code === '23505' && String(insertError.message).includes('phone')) {
+        await logRegisterFailure(req, 'phone_taken');
         return res.status(409).json({ error: 'Цей телефон уже використовується' });
       }
+      await logRegisterFailure(req, 'save');
       return res.status(500).json({ error: 'Помилка збереження користувача' });
     }
 
@@ -1817,6 +1860,7 @@ app.post('/api/register', authRateLimit, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
+    await logRegisterFailure(req, 'server');
     res.status(500).json({ error: 'Помилка реєстрації' });
   }
 });
