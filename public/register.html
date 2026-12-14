@@ -137,6 +137,24 @@
       message.className = 'msg ' + (ok ? 'ok' : 'err');
     }
 
+    function reportRegisterFail(reason) {
+      const ctx = window.MapfixAnalytics?.context?.() || {};
+      const body = {
+        reason: String(reason || 'client').slice(0, 48),
+        role: roleSel.value === 'provider' ? 'provider' : 'client',
+        path: location.pathname + location.search,
+      };
+      if (ctx.sid) body.sid = ctx.sid;
+      if (ctx.utm) body.utm = ctx.utm;
+      fetch('/api/register/fail', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        keepalive: true,
+      }).catch(() => {});
+    }
+
     const registerParams = new URLSearchParams(location.search);
     const flow = window.MapfixAuthFlow.claimRegistrationState(registerParams);
     const nextRaw = flow.next || registerParams.get('next') || '';
@@ -489,9 +507,11 @@
         if (suggestion && suggestion !== loginVal) {
           document.getElementById('login').value = suggestion;
           showMsg('Логін записано латиницею: ' + suggestion + '. Перевірте і натисніть «Створити акаунт» ще раз.', false);
+          reportRegisterFail('login_format');
           return;
         }
         showMsg(window.MapfixAuthFlow.LOGIN_HINT, false);
+        reportRegisterFail('login_format');
         return;
       }
       submitBtn.disabled = true;
@@ -509,6 +529,7 @@
         const otherService = document.getElementById('otherService').value.trim();
         if (otherService.length < 3) {
           showMsg('Опишіть послугу, якої немає у списку. Ми передамо її на модерацію.', false);
+          reportRegisterFail('other_service');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Створити акаунт';
           return;
@@ -518,6 +539,7 @@
         const pair = (document.getElementById('subcategoryKey').value || '').split('|');
         if (!pair[0] || !pair[1]) {
           showMsg('Оберіть послугу зі списку або пункт «Інша послуга».', false);
+          reportRegisterFail('category_required');
           submitBtn.disabled = false;
           submitBtn.textContent = 'Створити акаунт';
           return;

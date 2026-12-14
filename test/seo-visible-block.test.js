@@ -53,7 +53,7 @@ test('visible block: district service page has intro, FAQ, internal links and no
   assert.match(html, /data-path="\/kyiv\/kotsiubynske\/home\/plumber"/);
   assert.match(html, /<dt>/);
   assert.match(html, /href="\/kyiv\/kotsiubynske\/home\/electrician"/);
-  assert.match(html, /href="\/register\.html"/);
+  assert.match(html, /href="\/register\.html\?role=provider"/);
   // Sibling with zero cards must not be linked.
   assert.doesNotMatch(html, /gas_appliances/);
   assert.doesNotMatch(html, /undefined|NaN|\bnull\b/);

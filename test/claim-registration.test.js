@@ -63,6 +63,12 @@ test('tg_invite defaults to a locked provider and claim registration carries the
   assert.equal(client.role, 'client');
   assert.equal(client.roleLocked, false);
   assert.equal(client.companyRequired, false);
+
+  const fromLink = auth.claimRegistrationState({ role: 'provider' });
+  assert.equal(fromLink.role, 'provider');
+  assert.equal(fromLink.roleLocked, false);
+  assert.equal(fromLink.companyRequired, true);
+  assert.match(fromLink.subtitle, /акаунт майстра/);
 });
 
 test('cyrillic login is transliterated and in-app webviews are detected', () => {

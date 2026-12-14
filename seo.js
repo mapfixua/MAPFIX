@@ -482,7 +482,7 @@ function areaServiceContent(seo, landing, listing) {
   const priceAnswer =
     'Ціни встановлює сам майстер. Якщо прайс є, він видно на картці; якщо ні, уточнюйте телефоном. Mapfix не додає націнки.';
   const joinAnswer =
-    'Зареєструйтесь безкоштовно на mapfix.com.ua/register.html і додайте картку з адресою, телефоном і прайсом. Якщо ваш заклад уже є на карті, відкрийте картку й підтвердіть її своїм номером.';
+    'Зареєструйтесь безкоштовно на mapfix.com.ua/register.html?role=provider і додайте картку з адресою, телефоном і прайсом. Якщо ваш заклад уже є на карті, відкрийте картку й підтвердіть її своїм номером.';
   const where = cityOnly ? 'у Києві' : areaAt(area.key);
   let intro;
   let countSentence;
@@ -2181,7 +2181,7 @@ function visibleSeoHtml(seo, landing, data) {
   ${faq}
   ${links}
   ${extra}
-  <p class="seo-about-cta"><a href="/register.html">Надаєте послугу? Додайте картку безкоштовно</a></p>
+  <p class="seo-about-cta"><a href="/register.html?role=provider">Надаєте послугу? Додайте картку безкоштовно</a></p>
 </section>`;
 }
 
@@ -2760,7 +2760,7 @@ function renderKotsyubynskeCategory({ catalog, locations, slug } = {}) {
 <h1>${escapeHtml(h1)}</h1>
 <p class="lead">${escapeHtml(description)}</p>
 <div class="actions">
-  <a class="btn btn-primary" href="/register">Додати свій бізнес безкоштовно</a>
+  <a class="btn btn-primary" href="/register.html?role=provider">Додати свій бізнес безкоштовно</a>
   <a class="btn btn-ghost" href="${escapeHtmlAttr(kotsyubynskeMapHref())}">Показати на карті</a>
 </div>
 ${cards}`;
@@ -3424,7 +3424,7 @@ function renderNotFoundPage() {
     ['/kyiv/auto/tyres', 'Шиномонтаж'],
     ['/kyiv/beauty', 'Краса'],
     ['/kyiv/kotsiubynske', 'Коцюбинське'],
-    ['/register', 'Додати свій бізнес'],
+    ['/register.html?role=provider', 'Додати свій бізнес'],
   ];
   const list = links
     .map(([href, label]) => `<li><a href="${escapeHtmlAttr(href)}">${escapeHtml(label)}</a></li>`)
