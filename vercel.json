@@ -38,6 +38,7 @@
           "routes/**",
           "catalog-data.js",
           "search-ai.js",
+          "service-taxonomy.js",
           "public/js/search-area.js",
           "app-state-store.js",
           "kv-store.js",

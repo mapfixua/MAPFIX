@@ -50,7 +50,43 @@
         }
         const leafletReady = loadLeafletBundle();
 
+        function mergeTaxonomyCatalog(base, tax) {
+            const out = {};
+            const src = base || {};
+            Object.keys(src).forEach((key) => {
+                const cat = src[key] || {};
+                out[key] = Object.assign({}, cat, { subcats: Object.assign({}, cat.subcats || {}) });
+            });
+            const extra = (tax && tax.categories) || {};
+            Object.keys(extra).forEach((key) => {
+                const patch = extra[key] || {};
+                if (!out[key]) {
+                    out[key] = { name: patch.name || key, icon: patch.icon || '', subcats: {} };
+                } else {
+                    out[key] = Object.assign({}, out[key], { subcats: Object.assign({}, out[key].subcats || {}) });
+                }
+                Object.keys(patch.subcats || {}).forEach((subKey) => {
+                    const sub = patch.subcats[subKey] || {};
+                    const prev = out[key].subcats[subKey];
+                    if (!prev) {
+                        out[key].subcats[subKey] = {
+                            name: sub.name || subKey,
+                            tags: Array.isArray(sub.tags) ? sub.tags.slice() : [],
+                            items: Array.isArray(sub.items) ? sub.items.slice() : [],
+                        };
+                        return;
+                    }
+                    const tags = (prev.tags || []).concat(sub.tags || []);
+                    out[key].subcats[subKey] = Object.assign({}, prev, { tags: Array.from(new Set(tags)) });
+                });
+            });
+            return out;
+        }
+
         async function loadCatalogData() {
+            const taxonomyPromise = fetch('/taxonomy.json')
+                .then((res) => (res.ok ? res.json() : null))
+                .catch(() => null);
             let lastErr;
             for (let attempt = 0; attempt < 3; attempt++) {
                 try {
@@ -61,6 +97,9 @@
                     window.mockLocations = data.mockLocations || [];
                     window.providerProfiles = data.providerProfiles || {};
                     window.catalogClicks = data.catalogClicks || {};
+                    const taxonomy = await taxonomyPromise;
+                    window.__mapfixTaxonomy = taxonomy || null;
+                    if (taxonomy) window.masterCatalog = mergeTaxonomyCatalog(window.masterCatalog, taxonomy);
                     return;
                 } catch (err) {
                     lastErr = err;
@@ -1354,10 +1393,35 @@
                 medical: 'fa-heart-pulse',
                 food: 'fa-utensils',
                 furniture: 'fa-couch',
+                legal: 'fa-scale-balanced',
+                it: 'fa-laptop',
+                events: 'fa-camera',
+                moving: 'fa-truck',
             };
+            if (window.__mapfixTaxonomy && window.__mapfixTaxonomy.icons) {
+                Object.assign(CATEGORY_ICONS, window.__mapfixTaxonomy.icons);
+            }
 
             function categoryIconClass(catKey) {
                 return CATEGORY_ICONS[catKey] || 'fa-map-location-dot';
+            }
+
+            function disclaimerText(catKey) {
+                const map = window.__mapfixTaxonomy && window.__mapfixTaxonomy.disclaimers;
+                return (map && map[catKey]) || '';
+            }
+
+            function serviceDisclaimerHtml(catKey) {
+                const text = disclaimerText(catKey);
+                if (!text) return '';
+                return `<p class="service-disclaimer">${escapeHtml(text)}</p>`;
+            }
+
+            function pinDomainClass(catKey) {
+                const domain = window.__mapfixTaxonomy && window.__mapfixTaxonomy.pins
+                    ? window.__mapfixTaxonomy.pins[catKey]
+                    : '';
+                return domain ? ' pin-' + domain : '';
             }
 
             function categoryLabel(name) {
@@ -2245,6 +2309,9 @@
                 { label: 'Майстер', cat: 'home', sub: 'handyman' },
                 { label: 'Автомийка', cat: 'auto', sub: 'wash' },
             ];
+            let moreOpen = false;
+            let moreGroup = null;
+
             const CATEGORY_CHIP_LABELS = {
                 beauty: 'Краса',
                 auto: 'Авто',
@@ -2318,11 +2385,101 @@
                 syncUI();
             }
 
+            function primaryChips() {
+                const tax = window.__mapfixTaxonomy;
+                const defs = Array.isArray(tax?.chips) && tax.chips.length ? tax.chips : QUICK_CHIP_DEFS.slice(0, 7);
+                const catalog = window.masterCatalog || {};
+                return defs.filter((def) => {
+                    const cat = catalog[def.cat];
+                    if (!cat) return false;
+                    if (def.sub && !cat.subcats?.[def.sub]) return false;
+                    return true;
+                }).slice(0, 7);
+            }
+
+            function countMasters(catKey, subKey) {
+                return (window.mockLocations || []).filter((loc) => {
+                    if (loc.cat !== catKey) return false;
+                    if (!subKey) return true;
+                    return getLocSubcats(loc).includes(subKey);
+                }).length;
+            }
+
+            function groupRows(group) {
+                const rows = [];
+                const seen = new Set();
+                (group.categories || []).forEach((cat) => {
+                    (cat.subs || []).forEach((sub) => {
+                        const id = cat.key + '/' + sub.key;
+                        if (seen.has(id)) return;
+                        seen.add(id);
+                        rows.push({ cat: cat.key, sub: sub.key, name: sub.name });
+                    });
+                    const live = window.masterCatalog?.[cat.key]?.subcats || {};
+                    Object.keys(live).forEach((subKey) => {
+                        const id = cat.key + '/' + subKey;
+                        if (seen.has(id)) return;
+                        const subData = live[subKey];
+                        if (catalogSubIsDiscreet(subData, cat.key, subKey)) return;
+                        seen.add(id);
+                        rows.push({ cat: cat.key, sub: subKey, name: subData?.name || subKey });
+                    });
+                });
+                return rows;
+            }
+
+            function renderCategoryMore() {
+                const panel = document.getElementById('categoryMore');
+                const groups = window.__mapfixTaxonomy?.groups;
+                if (!panel) return;
+                if (!moreOpen || !Array.isArray(groups) || !groups.length) {
+                    panel.hidden = true;
+                    panel.innerHTML = '';
+                    return;
+                }
+                panel.hidden = false;
+                panel.innerHTML = '';
+                groups.forEach((group) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'category-chip' + (moreGroup === group.id ? ' active' : '');
+                    btn.textContent = group.name;
+                    btn.addEventListener('click', () => {
+                        moreGroup = moreGroup === group.id ? null : group.id;
+                        renderCategoryMore();
+                    });
+                    panel.appendChild(btn);
+                });
+                const open = groups.find((group) => group.id === moreGroup);
+                if (!open) return;
+                const label = document.createElement('p');
+                label.className = 'category-more-label';
+                label.textContent = open.name;
+                panel.appendChild(label);
+                groupRows(open).forEach((row) => {
+                    const count = countMasters(row.cat, row.sub);
+                    const link = document.createElement('a');
+                    link.href = chipHref(row.cat, row.sub);
+                    link.className = 'category-chip' + (count ? '' : ' is-empty') +
+                        (State.category === row.cat && State.subcategory === row.sub ? ' active' : '');
+                    link.textContent = count ? row.name : row.name + ' · поки немає';
+                    link.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        moreOpen = false;
+                        renderCategoryStrip();
+                        handleQuickChip(row.cat, row.sub);
+                    });
+                    panel.appendChild(link);
+                });
+            }
+
             function renderCategoryStrip() {
                 categoryStrip.innerHTML = '';
-                const chips = quickChips();
-                if (!chips.length) {
+                const chips = primaryChips();
+                const useGroups = Array.isArray(window.__mapfixTaxonomy?.groups) && window.__mapfixTaxonomy.groups.length;
+                if (!chips.length && !useGroups) {
                     categoryStrip.innerHTML = '<p class="nav-hint" style="padding:8px 16px">Каталог порожній</p>';
+                    renderCategoryMore();
                     return;
                 }
 
@@ -2336,10 +2493,28 @@
                     link.textContent = chip.label;
                     link.addEventListener('click', (e) => {
                         e.preventDefault();
+                        moreOpen = false;
                         handleQuickChip(chip.cat, chip.sub || null);
                     });
                     categoryStrip.appendChild(link);
                 });
+
+                if (useGroups && categoryStrip.childElementCount < 8) {
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.className = 'category-chip category-chip-more' + (moreOpen ? ' active' : '');
+                    more.textContent = 'Більше';
+                    more.setAttribute('aria-expanded', moreOpen ? 'true' : 'false');
+                    more.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        moreOpen = !moreOpen;
+                        if (!moreOpen) moreGroup = null;
+                        else revealMobileSheet('full');
+                        renderCategoryStrip();
+                    });
+                    categoryStrip.appendChild(more);
+                }
+                renderCategoryMore();
 
                 const activeChip = categoryStrip.querySelector('.category-chip.active');
                 if (activeChip) {
@@ -2813,8 +2988,26 @@
                 updateNavBackButton();
                 const catData = window.masterCatalog[State.category];
 
+                function prependSelectionNotes() {
+                    const note = disclaimerText(State.category);
+                    if (note) {
+                        const p = document.createElement('p');
+                        p.className = 'service-disclaimer';
+                        p.textContent = note;
+                        catalogNav.appendChild(p);
+                    }
+                    const count = (window.mockLocations || []).filter((loc) => locationMatchesMapFilter(loc)).length;
+                    if (count === 0) {
+                        const empty = document.createElement('p');
+                        empty.className = 'catalog-empty-note';
+                        empty.textContent = 'Поки немає фахівців у цій категорії. Якщо це ваша послуга, додайте картку безкоштовно.';
+                        catalogNav.appendChild(empty);
+                    }
+                }
+
                 if (!State.subcategory) {
                     navTitle.textContent = categoryLabel(catData.name) + cityScopeTitle();
+                    prependSelectionNotes();
                     const subs = sortByClicksThenName(
                         Object.entries(catData.subcats || {}).filter(
                             ([subKey, subData]) => !catalogSubIsDiscreet(subData, State.category, subKey)
@@ -2844,6 +3037,7 @@
 
                 const subData = catData.subcats[State.subcategory];
                 navTitle.textContent = subData.name;
+                prependSelectionNotes();
                 const items = sortByClicksThenName(
                     (subData.items || []).filter((srv) => !catalogItemIsDiscreet(srv)),
                     (srv) => svcClickKey(State.category, State.subcategory, srv.name),
@@ -3710,6 +3904,7 @@
                             <p class="map-preview-stale-note" id="stalePhoneNote" hidden></p>
                         </div>
                         ${canOfferClaim ? `<button type="button" class="map-preview-claimline" id="previewClaimLine" onclick="event.stopPropagation(); revealPreviewClaim(event)">Це ваш заклад? Підтвердити номером з картки</button><div id="previewClaimSlot" hidden></div>` : ''}
+                        ${serviceDisclaimerHtml(loc.cat)}
                         <p class="detail-preview-hint">Натисніть назву ще раз, щоб відкрити графік, ціни й опис</p>
                     </div>`;
                     renderDetailBody(loc, { claimBannerHtml: '', mode });
@@ -3750,6 +3945,7 @@
                     </div>
                     ${quickActionsHtml}
                     <p class="profile-direct-call">${directCallCopy}</p>
+                    ${serviceDisclaimerHtml(loc.cat)}
                 `;
 
                 renderDetailBody(loc, { mode });
@@ -4676,7 +4872,9 @@
                 }
 
                 if (filtered.length === 0) {
-                    contentContainer.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center; padding:20px;">Нічого не знайдено.</div>';
+                    const known = State.category ? 'Поки немає фахівців у цій категорії. Якщо це ваша послуга, додайте картку безкоштовно.' : 'Нічого не знайдено.';
+                    const extra = disclaimerText(State.category);
+                    contentContainer.innerHTML = '<div class="catalog-empty-note">' + escapeHtml(known) + (extra ? '<p class="service-disclaimer">' + escapeHtml(extra) + '</p>' : '') + '</div>';
                     return;
                 }
 
@@ -5270,7 +5468,7 @@
                 const iconClass = categoryIconClass(loc.cat);
                 return L.divIcon({
                     className: 'mapfix-marker-wrap',
-                    html: `<div class="mapfix-marker-category${selectedClass}"><i class="fa-solid ${iconClass}"></i></div>`,
+                    html: `<div class="mapfix-marker-category${selectedClass}${pinDomainClass(loc.cat)}"><i class="fa-solid ${iconClass}"></i></div>`,
                     iconSize: [22, 22],
                     iconAnchor: [11, 11],
                 });
@@ -5496,6 +5694,8 @@
             }
 
             function applyCatalogSearchFilter(result, opts = {}) {
+                moreOpen = false;
+                moreGroup = null;
                 seoListingTouched = true;
                 const { category, subcategory, service } = result || {};
                 if (!category || !window.masterCatalog[category]) {
@@ -5579,6 +5779,7 @@
             async function runAiSearch(transcript) {
                 setVoiceUI('processing', 'Gemini аналізує запит...');
                 searchInput.value = transcript;
+                hideSearchSuggest();
                 // District is removed before /api/search-ai. Enter/submit only — not per keystroke.
                 const detected = window.MapfixSearchArea && typeof window.MapfixSearchArea.extractSearchArea === 'function'
                     ? window.MapfixSearchArea.extractSearchArea(transcript)
