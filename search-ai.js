@@ -5,6 +5,7 @@ const {
   buildImportBatchResponseSchema,
 } = require('./catalog-taxonomy.js');
 const { extractSearchArea } = require('./public/js/search-area.js');
+const taxonomy = require('./service-taxonomy.js');
 
 function normalizeText(text) {
   return String(text)
@@ -412,7 +413,22 @@ function toSuggestion(entry, score, source) {
   };
 }
 
+function taxonomyHit(text, masterCatalog) {
+  const direct = taxonomy.matchSynonymPhrase(text);
+  if (direct && masterCatalog?.[direct.category]?.subcats?.[direct.subcategory]) return direct;
+  const tokens = tokenize(normalizeText(text));
+  for (const token of tokens) {
+    if (token.length < 5) continue;
+    for (const row of taxonomy.singleWordSynonyms()) {
+      if (!stemsEqual(token, row.phrase) && stemUk(token) !== row.phrase) continue;
+      if (masterCatalog?.[row.category]?.subcats?.[row.subcategory]) return row;
+    }
+  }
+  return null;
+}
+
 function localRankSearch(text, masterCatalog, limit = 8) {
+  masterCatalog = taxonomy.mergeCatalog(masterCatalog);
   const query = normalizeText(text);
   if (!query) return [];
 
@@ -426,6 +442,19 @@ function localRankSearch(text, masterCatalog, limit = 8) {
     const suggestion = toSuggestion(entry, score, 'local');
     suggestion.exact = exact;
     scored.push(suggestion);
+  }
+
+  const hit = taxonomyHit(query, masterCatalog);
+  if (hit) {
+    scored.push({
+      type: 'subcategory',
+      category: hit.category,
+      subcategory: hit.subcategory,
+      service: null,
+      score: 48,
+      source: 'local',
+      exact: true,
+    });
   }
 
   scored.sort((a, b) => b.score - a.score || String(a.service || '').localeCompare(String(b.service || ''), 'uk'));
@@ -696,7 +725,8 @@ function clearSearchCache() {
 }
 
 function localResultFrom(queryText, masterCatalog) {
-  const localSuggestions = enrichSuggestions(localRankSearch(queryText, masterCatalog, 8), masterCatalog);
+  const catalog = taxonomy.mergeCatalog(masterCatalog);
+  const localSuggestions = enrichSuggestions(localRankSearch(queryText, catalog, 8), catalog);
   if (!localSuggestions.length) {
     return {
       category: null,
@@ -912,6 +942,7 @@ function relaxUnpricedService(result, locations, catalog) {
 }
 
 async function parseVoiceSearch(text, masterCatalog, options = {}) {
+  masterCatalog = taxonomy.mergeCatalog(masterCatalog);
   const trimmed = String(text || '').trim();
   const empty = {
     category: null,
@@ -1062,6 +1093,7 @@ async function suggestCatalogForPlace(place, masterCatalog, options = {}) {
  * Gemini may set category=null to reject grocery/bank/restaurant/etc.
  */
 async function classifyPlacesForImport(places, masterCatalog, options = {}) {
+  masterCatalog = taxonomy.mergeCatalog(masterCatalog);
   const list = Array.isArray(places) ? places : [];
   const out = new Array(list.length).fill(null);
   const needGemini = [];

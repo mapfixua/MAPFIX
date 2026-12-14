@@ -162,11 +162,17 @@ test('exact local hits skip Gemini, weak hits call it once and then use the cach
   assert.equal(calls, 0);
 
   calls = 0;
-  const first = await parseVoiceSearch('резина', catalog, { geminiApiKey: 'test-key', fetchImpl });
+  const rubber = await parseVoiceSearch('резина', catalog, { geminiApiKey: 'test-key', fetchImpl });
+  assert.equal(rubber.router, 'local');
+  assert.equal(rubber.subcategory, 'tyres');
+  assert.equal(calls, 0);
+
+  calls = 0;
+  const first = await parseVoiceSearch('колесо скрипить', catalog, { geminiApiKey: 'test-key', fetchImpl });
   assert.equal(first.router, 'gemini');
   assert.equal(first.subcategory, 'tyres');
   assert.equal(calls, 1);
-  const second = await parseVoiceSearch('резина на Святошині', catalog, { geminiApiKey: 'test-key', fetchImpl });
+  const second = await parseVoiceSearch('колесо скрипить на Святошині', catalog, { geminiApiKey: 'test-key', fetchImpl });
   assert.equal(second.router, 'cache');
   assert.equal(second.area, 'sviatoshyn');
   assert.equal(second.subcategory, 'tyres');
@@ -178,7 +184,7 @@ test('exact local hits skip Gemini, weak hits call it once and then use the cach
     failures += 1;
     return { ok: false, status: 500, text: async () => 'down', json: async () => ({}) };
   };
-  const fallback = await parseVoiceSearch('резина', catalog, { geminiApiKey: 'test-key', fetchImpl: failing });
+  const fallback = await parseVoiceSearch('колесо скрипить', catalog, { geminiApiKey: 'test-key', fetchImpl: failing });
   assert.equal(fallback.router, 'local');
   assert.equal(fallback.subcategory, 'tyres');
   assert.ok(failures >= 1);

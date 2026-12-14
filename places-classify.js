@@ -6,6 +6,7 @@ const {
   collectTaxonomy,
 } = require('./catalog-taxonomy.js');
 const { GEMINI_MODELS, geminiGenerateJson, modelConfidence, matchCatalogServices } = require('./search-ai.js');
+const { mergeCatalog } = require('./service-taxonomy.js');
 const { looksLikeBakery } = require('./places-waves.js');
 
 const CONFIDENCE_REJECT_BELOW = 0.55;
@@ -15,6 +16,16 @@ const CLASSIFIER_ATTEMPTS = 3;
 const CLASSIFIER_BACKOFF_MS = [400, 1200];
 
 const KEYWORD_HINTS = [
+  { cat: 'legal', sub: 'advocate', types: [], words: [/адвокат/i] },
+  { cat: 'legal', sub: 'notary', types: ['notary'], words: [/нотарі/i, /notary/i] },
+  { cat: 'legal', sub: 'lawyer', types: ['lawyer'], words: [/юрист/i, /\blawyer\b/i] },
+  { cat: 'home', sub: 'generators', types: [], words: [/генератор(?!\s*авто)/i] },
+  { cat: 'repair', sub: 'cartridge', types: [], words: [/картридж/i, /катридж/i, /принтер/i] },
+  { cat: 'medical', sub: 'neurology', types: [], words: [/невролог/i, /невропатолог/i] },
+  { cat: 'events', sub: 'instrument_tuning', types: [], words: [/акордеон/i, /піаніно/i] },
+  { cat: 'events', sub: 'photo', types: ['photographer'], words: [/фотограф/i] },
+  { cat: 'moving', sub: 'movers', types: [], words: [/вантажник/i] },
+  { cat: 'it', sub: 'websites', types: [], words: [/створення сайт/i] },
   { cat: 'home', sub: 'plumber', types: ['plumber'], words: [/сантех/i, /plumber/i] },
   { cat: 'home', sub: 'ac_climate', types: [], words: [/кондиціонер/i] },
   { cat: 'medical', sub: 'dentistry', types: ['dentist', 'dental_clinic'], words: [/стомат/i, /dentist/i] },
@@ -130,6 +141,7 @@ function catalogHasSub(masterCatalog, cat, sub) {
  * reject threshold. Callers must not approve or publish from this alone.
  */
 function suggestFromKeywords(place, masterCatalog) {
+  masterCatalog = mergeCatalog(masterCatalog);
   const types = new Set((place?.types || []).map((item) => String(item || '').toLowerCase()));
   const title = `${place?.title || ''} ${place?.searchQuery || ''}`;
   for (const hint of KEYWORD_HINTS) {
@@ -180,6 +192,7 @@ function unclassifiedFields({ place, masterCatalog, target, dedupStatus, error, 
 }
 
 async function classifyPlace(place, masterCatalog, apiKey, options = {}) {
+  masterCatalog = mergeCatalog(masterCatalog);
   const taxHint = collectTaxonomy(masterCatalog);
   const schema = buildClassifyResponseSchema(masterCatalog);
   const prompt = `Ти класифікатор закладів для каталогу послуг Mapfix (Україна).
@@ -196,6 +209,7 @@ async function classifyPlace(place, masterCatalog, apiKey, options = {}) {
 - accepted=false якщо це не послуга з каталогу (продуктовий магазин, аптека, банк, АЗС, кафе, ресторан, загальна школа)
 - пекарня (випічка/хліб) — food/bakery; кафе і ресторани — accepted=false
 - стоматологія — medical/dentistry; сантехнік — home/plumber; кондиціонери — home/ac_climate
+- нотаріус — legal/notary; адвокат — legal/advocate; юрист — legal/lawyer; генератор — home/generators; картридж — repair/cartridge; невролог — medical/neurology
 - ремонт телефонів — repair/phones; ремонт компʼютерів — repair/computers; ветклініка — pets/vet
 - services — точні id послуг цієї підкатегорії (0–6), не вигадуй нових
 - confidence — число від 0 до 1, наскільки впевнений; не завищуй
@@ -215,6 +229,7 @@ async function classifyPlace(place, masterCatalog, apiKey, options = {}) {
 }
 
 async function verifyPlace(place, proposal, masterCatalog, apiKey, options = {}) {
+  masterCatalog = mergeCatalog(masterCatalog);
   const schema = buildVerifyResponseSchema(masterCatalog);
   const reviews = (place.reviews || [])
     .slice(0, 3)

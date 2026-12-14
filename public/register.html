@@ -72,11 +72,27 @@
           <label class="mf-label" for="companyName">Назва бізнесу</label>
           <input id="companyName" type="text" placeholder="напр. Швейний салон">
 
+          <p class="mf-hint">MapFix безкоштовний, клієнти телефонують вам напряму.</p>
           <div id="categoryField">
-            <label class="mf-label" for="categoryKey">Категорія (необовʼязково)</label>
-            <select id="categoryKey">
+            <label class="mf-label" for="categoryGroup">Група послуг (необовʼязково)</label>
+            <select id="categoryGroup">
               <option value="">оберіть пізніше</option>
             </select>
+            <div id="subcategoryField" class="mf-hidden">
+              <label class="mf-label" for="subcategoryKey">Послуга</label>
+              <select id="subcategoryKey">
+                <option value="">оберіть послугу</option>
+              </select>
+            </div>
+            <p id="categoryDisclaimer" class="mf-hint mf-hidden"></p>
+            <div id="licenseField" class="mf-hidden">
+              <label class="mf-label" for="licenseNote">Номер ліцензії або свідоцтва (необовʼязково)</label>
+              <input id="licenseNote" type="text" maxlength="80" autocomplete="off" placeholder="якщо є">
+            </div>
+            <div id="otherServiceField" class="mf-hidden">
+              <label class="mf-label" for="otherService">Інша послуга</label>
+              <textarea id="otherService" rows="3" maxlength="200" placeholder="Опишіть послугу. Ми передамо її на модерацію і не створимо категорію автоматично."></textarea>
+            </div>
           </div>
         </div>
 
@@ -226,18 +242,60 @@
       location.href = window.MapfixAuthFlow.loginRedirectHref(safeNextPath(), role);
     }
 
+    function syncCategoryFields() {
+      const data = window.__registerTaxonomy || {};
+      const groupId = document.getElementById('categoryGroup').value;
+      const subSel = document.getElementById('subcategoryKey');
+      const subWrap = document.getElementById('subcategoryField');
+      const otherBox = document.getElementById('otherServiceField');
+      const licenseBox = document.getElementById('licenseField');
+      const disclaimer = document.getElementById('categoryDisclaimer');
+      const isOther = groupId === '__other__';
+      otherBox.classList.toggle('mf-hidden', !isOther);
+      subWrap.classList.toggle('mf-hidden', !groupId || isOther);
+      const group = (data.groups || []).find((item) => item.id === groupId);
+      const prev = subSel.value;
+      subSel.innerHTML = '<option value="">оберіть послугу</option>';
+      if (group) {
+        group.categories.forEach((cat) => {
+          (cat.subs || []).forEach((sub) => {
+            const opt = document.createElement('option');
+            opt.value = cat.key + '|' + sub.key;
+            opt.textContent = sub.name;
+            subSel.appendChild(opt);
+          });
+        });
+      }
+      if (prev && subSel.querySelector('option[value="' + prev.replace(/"/g, '') + '"]')) subSel.value = prev;
+      const pair = (subSel.value || '').split('|');
+      const catKey = pair[0] || '';
+      const text = (data.disclaimers || {})[catKey] || '';
+      disclaimer.textContent = text;
+      disclaimer.classList.toggle('mf-hidden', !text);
+      licenseBox.classList.toggle('mf-hidden', !(catKey === 'medical' || catKey === 'legal'));
+    }
+
     async function loadCategories() {
       if (flow.hideOptionalFields) return;
       try {
-        const res = await fetch('/api/data?t=' + Date.now(), { cache: 'no-store' });
+        const res = await fetch('/taxonomy.json');
+        if (!res.ok) return;
         const data = await res.json();
-        const sel = document.getElementById('categoryKey');
-        Object.entries(data.masterCatalog || {}).forEach(([key, cat]) => {
+        window.__registerTaxonomy = data;
+        const groupSel = document.getElementById('categoryGroup');
+        (data.groups || []).forEach((group) => {
           const opt = document.createElement('option');
-          opt.value = key;
-          opt.textContent = cat.name || key;
-          sel.appendChild(opt);
+          opt.value = group.id;
+          opt.textContent = group.name;
+          groupSel.appendChild(opt);
         });
+        const other = document.createElement('option');
+        other.value = '__other__';
+        other.textContent = 'Інша послуга';
+        groupSel.appendChild(other);
+        groupSel.addEventListener('change', syncCategoryFields);
+        document.getElementById('subcategoryKey').addEventListener('change', syncCategoryFields);
+        syncCategoryFields();
       } catch (_) {}
     }
 
@@ -445,8 +503,30 @@
         phone: document.getElementById('phone').value.trim(),
         email: document.getElementById('email').value.trim(),
         companyName: document.getElementById('companyName').value.trim(),
-        categoryKey: document.getElementById('categoryKey').value,
       };
+      const groupId = document.getElementById('categoryGroup').value;
+      if (groupId === '__other__') {
+        const otherService = document.getElementById('otherService').value.trim();
+        if (otherService.length < 3) {
+          showMsg('Опишіть послугу, якої немає у списку. Ми передамо її на модерацію.', false);
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Створити акаунт';
+          return;
+        }
+        body.otherService = otherService;
+      } else if (groupId) {
+        const pair = (document.getElementById('subcategoryKey').value || '').split('|');
+        if (!pair[0] || !pair[1]) {
+          showMsg('Оберіть послугу зі списку або пункт «Інша послуга».', false);
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Створити акаунт';
+          return;
+        }
+        body.categoryKey = pair[0];
+        body.subcategoryKey = pair[1];
+        const license = document.getElementById('licenseNote').value.trim();
+        if (license) body.licenseNote = license;
+      }
       const nextPath = safeNextPath();
       if (nextPath) body.next = nextPath;
       Object.assign(body, analyticsFields());

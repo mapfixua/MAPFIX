@@ -1,6 +1,7 @@
 'use strict';
 
 const claimInvite = require('./claim-invite.js');
+const { disclaimerFor } = require('./service-taxonomy.js');
 
 function siteBaseUrl() {
   return String(process.env.PUBLIC_BASE_URL || 'https://www.mapfix.com.ua').replace(/\/$/, '');
@@ -26,6 +27,19 @@ function escapeHtmlAttr(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function disclaimerCat(landing, data) {
+  if (landing?.cat) return landing.cat;
+  if (!landing?.loc) return '';
+  const loc = (data?.mockLocations || []).find((row) => row && row.id === landing.loc);
+  return loc?.cat || '';
+}
+
+function disclaimerParagraph(cat) {
+  const text = disclaimerFor(cat);
+  if (!text) return '';
+  return `<p class="service-disclaimer">${escapeHtml(text)}</p>`;
 }
 
 function escapeHtml(value) {
@@ -324,6 +338,30 @@ const CAT_COPY = {
     title: (p) => `Меблі, збірка меблів${p} | Mapfix`,
     description: (p) => `Збірка й виготовлення меблів${p}. Майстри на карті Mapfix без комісії посередника.`,
     keywords: 'збірка меблів Київ, меблі на замовлення, Mapfix',
+  },
+  legal: {
+    h1: (p) => `Нотаріус, юрист і адвокат${p}`,
+    title: (p) => `Нотаріус, юрист і адвокат${p} | Mapfix`,
+    description: (p) => `Нотаріуси, юристи й адвокати${p}. Контакти на карті Mapfix, дзвінок напряму.`,
+    keywords: 'нотаріус Київ, юрист, адвокат, Mapfix',
+  },
+  it: {
+    h1: (p) => `IT послуги${p}`,
+    title: (p) => `IT послуги${p} | Mapfix`,
+    description: (p) => `Налаштування компʼютера, Wi-Fi і сайтів${p}. Майстри на карті Mapfix.`,
+    keywords: 'системний адміністратор Київ, налаштування wifi, Mapfix',
+  },
+  events: {
+    h1: (p) => `Фото, музика і свята${p}`,
+    title: (p) => `Фото, музика і свята${p} | Mapfix`,
+    description: (p) => `Фотограф, ведучий і музиканти${p}. Контакти на карті Mapfix.`,
+    keywords: 'фотограф Київ, ведучий, музикант, Mapfix',
+  },
+  moving: {
+    h1: (p) => `Вантажники і переїзд${p}`,
+    title: (p) => `Вантажники і переїзд${p} | Mapfix`,
+    description: (p) => `Вантажники, переїзд і вивіз меблів${p}. Телефонуйте напряму з карти Mapfix.`,
+    keywords: 'вантажники Київ, переїзд, вивіз меблів, Mapfix',
   },
 };
 
@@ -1846,8 +1884,10 @@ function crawlerHtml(seo, landing, data) {
   <p>Відкрийте заклад і натисніть «Забрати картку». Підтвердження: код у Telegram або дзвінок на номер з картки.</p>`
       : '';
 
+  const note = disclaimerParagraph(disclaimerCat(landing, data));
   return `<section id="seo-static" class="seo-static" aria-label="Каталог Mapfix">
   <p>${escapeHtml(seo.description)}</p>
+  ${note}
   ${local ? `<p>${escapeHtml(local.intro)}</p>` : ''}
   ${countLine}
   <h2>Популярні запити</h2>
@@ -2099,8 +2139,9 @@ function subLabel(data, cat, sub) {
 
 /** Visible block under the list on district and district service pages. Plain text, no 1px clip. */
 function visibleSeoHtml(seo, landing, data) {
+  const note = disclaimerParagraph(disclaimerCat(landing, data));
   const model = seoAboutModel(seo, landing, data);
-  if (!model) return '';
+  if (!model) return note;
   const faq = model.faq.length
     ? `<h3>Питання й відповіді</h3>
   <dl class="seo-about-faq">${model.faq
@@ -2133,6 +2174,7 @@ function visibleSeoHtml(seo, landing, data) {
         .join(' · ')}</p>`
     : '';
   return `<section id="seoAbout" class="seo-about" data-path="${escapeHtmlAttr(model.path)}" aria-label="Про цю сторінку">
+  ${note}
   <h2>${escapeHtml(model.title)}</h2>
   <p>${escapeHtml(model.intro)}</p>
   ${priceBlock}
@@ -3000,8 +3042,10 @@ function cardCrawlerHtml(seo, loc, catalog, locations, invite) {
         .map((row) => `<li><a href="${escapeHtmlAttr(canonicalPath({ loc: row.id }))}">${escapeHtml(row.title || 'Майстер')}</a></li>`)
         .join('')}</ul>`
     : '';
+  const note = disclaimerParagraph(loc?.cat);
   return `<section id="seo-static" class="seo-static" aria-label="Картка майстра">
   <p>${escapeHtml(seo.description)}</p>
+  ${note}
   ${catBits.length ? `<p>Категорія: ${catBits.join(', ')}</p>` : ''}
   ${loc.address ? `<p>Адреса: ${escapeHtml(loc.address)}</p>` : ''}
   ${areaHtml}

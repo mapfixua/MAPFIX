@@ -14,6 +14,7 @@ const {
   countSearchMatches,
   relaxUnpricedService,
 } = require('./search-ai.js');
+const taxonomy = require('./service-taxonomy.js');
 const {
   parseTelegramAdsPayload,
   buildTelegramImportCandidates,
@@ -1295,10 +1296,11 @@ async function serveMapPage(req, res) {
   try {
     const data = await readPublicData();
     let locations = publicLocations(data.mockLocations);
+    const catalog = taxonomy.mergeCatalog(data.masterCatalog);
     const decision = resolveSeoRequest({
       pathname: req.path,
       query: req.query,
-      catalog: data.masterCatalog,
+      catalog,
       locations,
     });
     if (decision.redirect) return res.redirect(301, decision.redirect);
@@ -1310,7 +1312,7 @@ async function serveMapPage(req, res) {
         locations = locations.map((row) => (row.id === full.id ? { ...row, ...full } : row));
       }
     }
-    const seoData = { masterCatalog: data.masterCatalog, mockLocations: locations };
+    const seoData = { masterCatalog: catalog, mockLocations: locations };
     if (landing.loc) {
       const card = locations.find((row) => row && row.id === landing.loc);
       if (card) {
@@ -1366,7 +1368,7 @@ async function serveKotsyubynske(req, res) {
   if (!target) {
     try {
       const data = await readPublicData();
-      target = kotsyubynskeToKyivPath(data.masterCatalog || {}, slug);
+      target = kotsyubynskeToKyivPath(taxonomy.mergeCatalog(data.masterCatalog || {}), slug);
     } catch (err) {
       console.error('[kotsyubynske]', err);
       if (!res.headersSent) res.status(500).type('text/plain').send('Помилка сторінки');
@@ -1414,8 +1416,9 @@ app.get('/api/qr/:locId.svg', async (req, res) => {
 app.get('/sitemap.xml', async (_req, res) => {
   try {
     const data = await readPublicData();
-    const categories = Object.keys(data.masterCatalog || {}).map((key) => ({ key }));
-    const subcats = Object.entries(data.masterCatalog || {}).flatMap(([cat, row]) =>
+    const catalog = taxonomy.mergeCatalog(data.masterCatalog);
+    const categories = Object.keys(catalog).map((key) => ({ key }));
+    const subcats = Object.entries(catalog).flatMap(([cat, row]) =>
       Object.keys(row?.subcats || {}).map((sub) => ({ cat, sub }))
     );
     const locations = publicLocations(data.mockLocations)
@@ -1622,6 +1625,8 @@ app.post('/api/register', authRateLimit, async (req, res) => {
     }
 
     let serviceCategories = [];
+    let serviceSubcategories = [];
+    let registrationExtra = { otherService: '', licenseNote: '', needsModeration: false };
     let catalog = {};
     try {
       const localRaw = await fsPromises.readFile(DATA_FILE, 'utf8');
@@ -1630,11 +1635,21 @@ app.post('/api/register', authRateLimit, async (req, res) => {
       catalog = {};
     }
     if (role === 'provider') {
-      if (categoryKey && catalog[categoryKey]) {
-        serviceCategories = [categoryKey];
-      } else if (categoryKey) {
-        return res.status(400).json({ error: 'Оберіть категорію зі списку' });
+      const resolvedCategory = taxonomy.resolveProviderCategory(
+        {
+          categoryKey,
+          subcategoryKey: req.body.subcategoryKey,
+          otherService: req.body.otherService,
+          licenseNote: req.body.licenseNote,
+        },
+        catalog
+      );
+      if (!resolvedCategory.ok) {
+        return res.status(400).json({ error: resolvedCategory.error });
       }
+      serviceCategories = resolvedCategory.serviceCategories;
+      serviceSubcategories = resolvedCategory.serviceSubcategories;
+      registrationExtra = resolvedCategory;
     }
 
     const { data: existingUser, error: lookupError } = await supabaseClient
@@ -1680,7 +1695,7 @@ app.post('/api/register', authRateLimit, async (req, res) => {
             companyName,
             phone: normalizedPhone || phoneRaw || '',
             serviceCategories,
-            serviceSubcategories: [],
+            serviceSubcategories,
             customSubcategories: [],
             createdAt: new Date().toISOString(),
           }
@@ -1704,6 +1719,27 @@ app.post('/api/register', authRateLimit, async (req, res) => {
         }
       } catch (profileErr) {
         console.warn('[register] provider profile skip:', profileErr.message);
+      }
+    }
+
+    if (role === 'provider' && registrationExtra.needsModeration) {
+      const lines = [];
+      if (registrationExtra.otherService) {
+        lines.push(`Пропозиція послуги: ${registrationExtra.otherService}`);
+      }
+      if (registrationExtra.licenseNote) {
+        lines.push(`Номер ліцензії або свідоцтва: ${registrationExtra.licenseNote}`);
+      }
+      if (companyName) lines.push(`Бізнес: ${companyName}`);
+      lines.push('Категорію автоматично не створено. Потрібна модерація.');
+      try {
+        await supportTickets.createTicket({
+          user: newUser,
+          subject: registrationExtra.otherService ? 'Пропозиція нової послуги' : 'Дані ліцензії фахівця',
+          message: lines.join('\n'),
+        });
+      } catch (err) {
+        console.warn('[register] moderation:', err.message);
       }
     }
 
@@ -1974,6 +2010,12 @@ app.use(
 app.get('/api/ping', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, t: Date.now() });
+});
+
+// Groups, synonyms and new keys. Static, no Supabase. Not part of /api/data.
+app.get('/taxonomy.json', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000');
+  res.json(taxonomy.publicTaxonomy());
 });
 
 // Readiness: one cheap read of locations. No error text in the body.
@@ -2545,12 +2587,13 @@ app.post('/api/search-ai', searchRateLimit, async (req, res) => {
     }
 
     const data = await readData();
-    const parsed = await parseVoiceSearch(text, data.masterCatalog, {
+    const catalog = taxonomy.mergeCatalog(data.masterCatalog);
+    const parsed = await parseVoiceSearch(text, catalog, {
       geminiApiKey: GEMINI_API_KEY || undefined,
     });
     const visibleLocations = publicLocations(data.mockLocations);
-    const result = relaxUnpricedService(parsed, visibleLocations, data.masterCatalog);
-    const visibleCount = countSearchMatches(visibleLocations, data.masterCatalog, {
+    const result = relaxUnpricedService(parsed, visibleLocations, catalog);
+    const visibleCount = countSearchMatches(visibleLocations, catalog, {
       category: result.category,
       subcategory: result.subcategory,
       service: result.service,

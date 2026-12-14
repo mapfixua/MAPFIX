@@ -126,6 +126,48 @@
             border-color: var(--primary);
             color: var(--ink);
         }
+        .category-more {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 0 12px 10px;
+            max-height: 42vh;
+            overflow-y: auto;
+        }
+        .category-more[hidden] { display: none; }
+        .category-more .category-chip {
+            height: 34px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .category-chip.is-empty {
+            color: #64748b;
+            background: #f8fafc;
+        }
+        .category-more-label {
+            flex: 1 0 100%;
+            margin: 4px 0 0;
+            font-size: 12px;
+            font-weight: 700;
+            color: #64748b;
+        }
+        .service-disclaimer {
+            margin: 8px 12px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            color: #475569;
+            font-size: 12px;
+            line-height: 1.45;
+        }
+        .catalog-empty-note {
+            margin: 4px 16px 8px;
+            color: #475569;
+            font-size: 13px;
+            line-height: 1.45;
+            text-align: center;
+        }
         .category-card {
             display: flex;
             flex-direction: column;
@@ -1872,6 +1914,12 @@
             box-shadow: 0 2px 7px rgba(0,0,0,0.16);
         }
         .mapfix-marker-category i { line-height: 1; }
+        .mapfix-marker-category.pin-home { border-color: #0f766e; color: #0f766e; }
+        .mapfix-marker-category.pin-auto { border-color: #1d4ed8; color: #1d4ed8; }
+        .mapfix-marker-category.pin-health { border-color: #be123c; color: #be123c; }
+        .mapfix-marker-category.pin-beauty { border-color: #db2777; color: #db2777; }
+        .mapfix-marker-category.pin-business { border-color: #6d28d9; color: #6d28d9; }
+        .mapfix-marker-category.pin-life { border-color: #475569; color: #475569; }
         .mapfix-marker-category.is-selected,
         .mapfix-marker-price.is-selected,
         .mapfix-marker-name.is-selected {
