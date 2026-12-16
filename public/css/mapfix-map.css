@@ -2005,6 +2005,9 @@
         .mapfix-cluster--md { width: 42px; height: 42px; font-size: 13px; }
         .mapfix-cluster--lg { width: 50px; height: 50px; font-size: 14px; }
         .leaflet-marker-icon:hover .mapfix-cluster { transform: scale(1.06); }
+        .mapfix-marker-category .ux-ico { display: block; pointer-events: none; }
+        .ux-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+        .ux-dock, #uxSearchHere { display: none; }
 
         /* ========== DESKTOP (≥769px) — повноцінний сервіс: широка карта + sidebar-сітка ========== */
         @media (min-width: 769px) {
@@ -3229,4 +3232,45 @@
             font-size: 16px;
             letter-spacing: 0.2em;
             box-sizing: border-box;
+        }
+
+        @media (max-width: 768px) {
+            .ux-dock {
+                display: flex;
+                position: absolute;
+                top: 114px;
+                left: 8px;
+                right: 8px;
+                z-index: 12;
+                gap: 6px;
+            }
+            .ux-dock button,
+            #uxSearchHere {
+                border: 0;
+                background: #fff;
+                color: #0f172a;
+                border-radius: 999px;
+                height: 36px;
+                padding: 0 12px;
+                font-family: inherit;
+                font-size: 13px;
+                font-weight: 800;
+                box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+                cursor: pointer;
+            }
+            .ux-dock button { flex: 1; min-width: 0; }
+            .ux-dock button[aria-pressed="true"] {
+                background: #0f766e;
+                color: #fff;
+            }
+            #uxSearchHere {
+                display: block;
+                position: absolute;
+                top: 158px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 12;
+                white-space: nowrap;
+            }
+            #uxSearchHere[hidden] { display: none; }
         }
