@@ -80,6 +80,111 @@
     return String(text || '').toLowerCase().includes(q);
   }
 
+  function shouldDismiss(dy, height, velocity) {
+    if (dy < 10) return false;
+    if (velocity > 0.7 && dy > 28) return true;
+    return height > 0 && dy > height * 0.25;
+  }
+
+  function bindSwipe(sheet) {
+    if (!sheet || sheet.dataset.swipe) return;
+    sheet.dataset.swipe = '1';
+    const body = sheet.querySelector('.ux-sheet-body');
+    let drag = null;
+
+    function onMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = e.clientY - drag.y;
+      const now = performance.now();
+      const dt = now - drag.lastT;
+      if (dt > 0) drag.vel = (e.clientY - drag.lastY) / dt;
+      drag.lastY = e.clientY;
+      drag.lastT = now;
+      if (drag.mode === null) {
+        if (Math.abs(dy) < 8 && Math.abs(e.clientX - drag.x) < 8) return;
+        const atTop = !body || body.scrollTop <= 0;
+        if (!drag.fromChrome && (!atTop || dy < 0)) {
+          drag.mode = 'scroll';
+          return;
+        }
+        if (dy <= 0) {
+          drag.mode = 'scroll';
+          return;
+        }
+        drag.mode = 'sheet';
+        sheet.classList.add('is-dragging');
+        if (body) body.style.overflow = 'hidden';
+      }
+      if (drag.mode !== 'sheet') return;
+      drag.dy = Math.max(0, dy);
+      sheet.style.transform = 'translate3d(0,' + drag.dy + 'px,0)';
+      if (e.cancelable) e.preventDefault();
+    }
+
+    function finish(e) {
+      if (!drag || (e && e.pointerId != null && e.pointerId !== drag.id)) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const moved = drag.mode === 'sheet';
+      const dy = drag.dy;
+      const vel = drag.vel;
+      drag = null;
+      if (body) body.style.overflow = '';
+      sheet.classList.remove('is-dragging');
+      if (!moved) {
+        sheet.style.transform = '';
+        return;
+      }
+      const height = sheet.getBoundingClientRect().height || sheet.offsetHeight || 1;
+      if (shouldDismiss(dy, height, vel)) {
+        sheet.style.transition = 'transform 180ms ease';
+        sheet.style.transform = 'translate3d(0,100%,0)';
+        let done = false;
+        const end = () => {
+          if (done) return;
+          done = true;
+          sheet.removeEventListener('transitionend', end);
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+          close();
+        };
+        sheet.addEventListener('transitionend', end);
+        setTimeout(end, 220);
+      } else {
+        sheet.style.transition = 'transform 180ms ease';
+        sheet.style.transform = 'translate3d(0,0,0)';
+        const clear = () => {
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+        };
+        sheet.addEventListener('transitionend', clear, { once: true });
+      }
+    }
+
+    sheet.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target.closest('input, textarea, button, a, select, label')) return;
+      const fromChrome = !!e.target.closest('.ux-sheet-handle, .ux-sheet-top');
+      const atTop = !body || body.scrollTop <= 0;
+      if (!fromChrome && !atTop) return;
+      drag = {
+        id: e.pointerId,
+        y: e.clientY,
+        x: e.clientX,
+        lastY: e.clientY,
+        lastT: performance.now(),
+        fromChrome,
+        mode: null,
+        dy: 0,
+        vel: 0,
+      };
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+    });
+  }
+
   function ensure() {
     if (host) return host;
     host = document.createElement('div');
@@ -101,6 +206,7 @@
       '<div class="ux-sheet-body" id="uxSheetBody"></div>' +
       '</div>';
     document.body.appendChild(host);
+    bindSwipe(host.querySelector('.ux-sheet'));
     host.addEventListener('click', onClick);
     host.querySelector('#uxSheetSearch').addEventListener('input', onSearch);
     const mic = host.querySelector('#uxSheetMic');
@@ -164,6 +270,11 @@
       input.placeholder = mode === 'where' ? 'Район або мікрорайон' : 'Пошук послуги';
     }
     host.hidden = false;
+    const sheet = host.querySelector('.ux-sheet');
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+    }
     syncMic();
     if (!host.dataset.bound) {
       host.dataset.bound = '1';
@@ -174,7 +285,14 @@
   }
 
   function close() {
-    if (host) host.hidden = true;
+    if (!host) return;
+    const sheet = host.querySelector('.ux-sheet');
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      sheet.classList.remove('is-dragging');
+    }
+    host.hidden = true;
     groupId = null;
   }
 
@@ -351,5 +469,7 @@
     return escapeText(value).replace(/"/g, '&quot;');
   }
 
-  window.MapfixSheets = { open, close };
+  const sheetsApi = { open, close, shouldDismiss };
+  if (typeof window !== 'undefined') window.MapfixSheets = sheetsApi;
+  if (typeof module === 'object' && module.exports) module.exports = { shouldDismiss };
 })();

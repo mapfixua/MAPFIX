@@ -274,7 +274,7 @@
     <script src="/js/search-area.js?v=1"></script>
     <script src="/js/master-share.js?v=1"></script>
     <script src="/js/map-density.js?v=1"></script>
-    <script src="/js/mapfix-app.js?v=34"></script>
+    <script src="/js/mapfix-app.js?v=35"></script>
     <script>
         (function () {
             const dock = document.getElementById('uxDock');
@@ -286,10 +286,10 @@
                 loading = new Promise(function (resolve, reject) {
                     const link = document.createElement('link');
                     link.rel = 'stylesheet';
-                    link.href = '/css/ux-sheets.css?v=2';
+                    link.href = '/css/ux-sheets.css?v=3';
                     document.head.appendChild(link);
                     const script = document.createElement('script');
-                    script.src = '/js/ux-sheets.js?v=2';
+                    script.src = '/js/ux-sheets.js?v=3';
                     script.onload = function () { resolve(); };
                     script.onerror = function () { reject(new Error('sheet')); };
                     document.head.appendChild(script);

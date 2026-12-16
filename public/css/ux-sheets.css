@@ -29,7 +29,13 @@
   height: 4px;
   border-radius: 99px;
   background: #cbd5e1;
-  margin: 4px auto 10px;
+  margin: 8px auto 10px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ux-sheet.is-dragging {
+  transition: none;
 }
 
 .ux-sheet-top {
