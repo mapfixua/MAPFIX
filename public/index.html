@@ -286,10 +286,10 @@
                 loading = new Promise(function (resolve, reject) {
                     const link = document.createElement('link');
                     link.rel = 'stylesheet';
-                    link.href = '/css/ux-sheets.css?v=3';
+                    link.href = '/css/ux-sheets.css?v=4';
                     document.head.appendChild(link);
                     const script = document.createElement('script');
-                    script.src = '/js/ux-sheets.js?v=3';
+                    script.src = '/js/ux-sheets.js?v=4';
                     script.onload = function () { resolve(); };
                     script.onerror = function () { reject(new Error('sheet')); };
                     document.head.appendChild(script);

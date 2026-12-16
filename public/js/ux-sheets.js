@@ -86,52 +86,112 @@
     return height > 0 && dy > height * 0.25;
   }
 
+  function sheetBody(sheet) {
+    return sheet.querySelector('.ux-sheet-body');
+  }
+
+  function isSheetControl(target) {
+    return !!target.closest('select, .ux-mic, .ux-sheet-close, .ux-back');
+  }
+
   function bindSwipe(sheet) {
     if (!sheet || sheet.dataset.swipe) return;
     sheet.dataset.swipe = '1';
-    const body = sheet.querySelector('.ux-sheet-body');
     let drag = null;
 
-    function onMove(e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dy = e.clientY - drag.y;
-      const now = performance.now();
-      const dt = now - drag.lastT;
-      if (dt > 0) drag.vel = (e.clientY - drag.lastY) / dt;
-      drag.lastY = e.clientY;
-      drag.lastT = now;
-      if (drag.mode === null) {
-        if (Math.abs(dy) < 8 && Math.abs(e.clientX - drag.x) < 8) return;
-        const atTop = !body || body.scrollTop <= 0;
-        if (!drag.fromChrome && (!atTop || dy < 0)) {
-          drag.mode = 'scroll';
-          return;
-        }
-        if (dy <= 0) {
-          drag.mode = 'scroll';
-          return;
-        }
-        drag.mode = 'sheet';
-        sheet.classList.add('is-dragging');
-        if (body) body.style.overflow = 'hidden';
-      }
-      if (drag.mode !== 'sheet') return;
-      drag.dy = Math.max(0, dy);
-      sheet.style.transform = 'translate3d(0,' + drag.dy + 'px,0)';
-      if (e.cancelable) e.preventDefault();
+    function scroller() {
+      return sheetBody(sheet);
     }
 
-    function finish(e) {
-      if (!drag || (e && e.pointerId != null && e.pointerId !== drag.id)) return;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
+    function syncTouchAction() {
+      const body = scroller();
+      if (!body) return;
+      body.style.touchAction = body.scrollTop <= 0 ? 'none' : 'pan-y';
+    }
+
+    function pointOf(e) {
+      const t = e.touches && e.touches[0] ? e.touches[0] : e.changedTouches && e.changedTouches[0] ? e.changedTouches[0] : e;
+      return { x: t.clientX, y: t.clientY };
+    }
+
+    function begin(e, fromTouch) {
+      if (!fromTouch && e.pointerType === 'touch') return;
+      if (!fromTouch && e.pointerType === 'mouse' && e.button !== 0) return;
+      if (isSheetControl(e.target)) return;
+      const p = pointOf(e);
+      const fromChrome = !!e.target.closest('.ux-sheet-handle, .ux-sheet-top');
+      const onField = !!e.target.closest('input, textarea');
+      const body = scroller();
+      const atTop = !body || body.scrollTop <= 0;
+      if (!fromChrome && !atTop) return;
+      drag = {
+        y: p.y,
+        x: p.x,
+        lastY: p.y,
+        lastT: performance.now(),
+        fromChrome: fromChrome,
+        onField: onField,
+        mode: null,
+        dy: 0,
+        vel: 0,
+        baseScroll: body ? body.scrollTop : 0,
+      };
+      if (fromChrome && !onField && e.cancelable) e.preventDefault();
+    }
+
+    function move(e) {
+      if (!drag) return;
+      const p = pointOf(e);
+      const dy = p.y - drag.y;
+      const now = performance.now();
+      const dt = now - drag.lastT;
+      if (dt > 0) drag.vel = (p.y - drag.lastY) / dt;
+      drag.lastY = p.y;
+      drag.lastT = now;
+      const body = scroller();
+      const atTop = !body || body.scrollTop <= 0;
+      if (drag.mode === null) {
+        if (Math.abs(dy) < 8 && Math.abs(p.x - drag.x) < 8) {
+          if (drag.fromChrome && e.cancelable) e.preventDefault();
+          return;
+        }
+        if (!drag.fromChrome && dy < 0) {
+          drag.mode = 'scroll';
+        } else if (drag.fromChrome || (atTop && dy > 0)) {
+          drag.mode = 'sheet';
+          sheet.classList.add('is-dragging');
+        } else {
+          drag.mode = 'scroll';
+        }
+      }
+      if (drag.mode === 'scroll') {
+        if (body && dy < 0) body.scrollTop = Math.max(0, drag.baseScroll - dy);
+        if (body && body.scrollTop <= 0 && dy > 10) {
+          drag.mode = 'sheet';
+          drag.y = p.y;
+          drag.dy = 0;
+          sheet.classList.add('is-dragging');
+        } else {
+          return;
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      drag.dy = Math.max(0, p.y - drag.y);
+      sheet.style.transform = 'translate3d(0,' + drag.dy + 'px,0)';
+    }
+
+    function end() {
+      if (!drag) return;
       const moved = drag.mode === 'sheet';
       const dy = drag.dy;
       const vel = drag.vel;
       drag = null;
-      if (body) body.style.overflow = '';
       sheet.classList.remove('is-dragging');
+      syncTouchAction();
+      if (dy > 10) {
+        sheet.dataset.blockClick = '1';
+        setTimeout(() => { sheet.dataset.blockClick = ''; }, 400);
+      }
       if (!moved) {
         sheet.style.transform = '';
         return;
@@ -141,48 +201,48 @@
         sheet.style.transition = 'transform 180ms ease';
         sheet.style.transform = 'translate3d(0,100%,0)';
         let done = false;
-        const end = () => {
+        const finish = () => {
           if (done) return;
           done = true;
-          sheet.removeEventListener('transitionend', end);
+          sheet.removeEventListener('transitionend', finish);
           sheet.style.transition = '';
           sheet.style.transform = '';
           close();
         };
-        sheet.addEventListener('transitionend', end);
-        setTimeout(end, 220);
+        sheet.addEventListener('transitionend', finish);
+        setTimeout(finish, 240);
       } else {
         sheet.style.transition = 'transform 180ms ease';
         sheet.style.transform = 'translate3d(0,0,0)';
-        const clear = () => {
+        sheet.addEventListener('transitionend', () => {
           sheet.style.transition = '';
           sheet.style.transform = '';
-        };
-        sheet.addEventListener('transitionend', clear, { once: true });
+        }, { once: true });
       }
     }
 
-    sheet.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target.closest('input, textarea, button, a, select, label')) return;
-      const fromChrome = !!e.target.closest('.ux-sheet-handle, .ux-sheet-top');
-      const atTop = !body || body.scrollTop <= 0;
-      if (!fromChrome && !atTop) return;
-      drag = {
-        id: e.pointerId,
-        y: e.clientY,
-        x: e.clientX,
-        lastY: e.clientY,
-        lastT: performance.now(),
-        fromChrome,
-        mode: null,
-        dy: 0,
-        vel: 0,
-      };
-      window.addEventListener('pointermove', onMove, { passive: false });
-      window.addEventListener('pointerup', finish);
-      window.addEventListener('pointercancel', finish);
+    sheet.addEventListener('click', (e) => {
+      if (sheet.dataset.blockClick !== '1') return;
+      sheet.dataset.blockClick = '';
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    sheet.addEventListener('touchstart', (e) => begin(e, true), { passive: false });
+    sheet.addEventListener('touchmove', move, { passive: false });
+    sheet.addEventListener('touchend', end);
+    sheet.addEventListener('touchcancel', end);
+    sheet.addEventListener('pointerdown', (e) => begin(e, false));
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerType === 'touch') return;
+      move(e);
+    }, { passive: false });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') return;
+      end();
     });
+    const body = scroller();
+    if (body) body.addEventListener('scroll', syncTouchAction, { passive: true });
+    syncTouchAction();
   }
 
   function ensure() {
