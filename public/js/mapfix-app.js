@@ -232,6 +232,18 @@
             }
             map.on('moveend', scheduleMapTiles);
             scheduleMapTiles();
+            let userDraggedMap = false;
+            let fitMarkersOnSync = true;
+            map.on('dragstart', () => { userDraggedMap = true; });
+            map.on('moveend', () => {
+                if (!userDraggedMap) return;
+                userDraggedMap = false;
+                const here = document.getElementById('uxSearchHere');
+                if (here) here.hidden = false;
+            });
+            map.on('zoomend', () => {
+                if (typeof refreshMapDensity === 'function') refreshMapDensity();
+            });
             // ODbL: OSM tiles and imported OSM points need the visible credit.
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
@@ -305,6 +317,9 @@
                 sortType: 'distance',
                 radiusKm: null,
                 nearMe: false,
+                focusPlace: null,
+                focusKey: '',
+                searchBounds: null,
                 formRatingScore: 5,
                 currentUser: null,
                 favoriteIds: new Set(),
@@ -360,6 +375,9 @@
             function applyMapArea(area) {
                 if (!area) return;
                 State.area = area.key;
+                State.searchBounds = null;
+                State.focusPlace = null;
+                State.focusKey = '';
                 map.setView([area.lat, area.lng], area.zoom, { animate: true });
             }
 
@@ -382,8 +400,9 @@
                     nearCircle = null;
                 }
                 if (State.nearMe && State.geoReady) {
+                    const nearKm = State.radiusKm || NEAR_ME_RADIUS_KM;
                     nearCircle = L.circle([State.userCoords.lat, State.userCoords.lng], {
-                        radius: NEAR_ME_RADIUS_KM * 1000,
+                        radius: nearKm * 1000,
                         color: '#12c4b5',
                         weight: 2,
                         fillColor: '#12c4b5',
@@ -395,8 +414,9 @@
 
             function focusNearMe() {
                 const ll = L.latLng(State.userCoords.lat, State.userCoords.lng);
+                const nearKm = State.radiusKm || NEAR_ME_RADIUS_KM;
                 const bounds = typeof ll.toBounds === 'function'
-                    ? ll.toBounds(NEAR_ME_RADIUS_KM * 2000)
+                    ? ll.toBounds(nearKm * 2000)
                     : L.latLngBounds([
                         [State.userCoords.lat - 0.03, State.userCoords.lng - 0.04],
                         [State.userCoords.lat + 0.03, State.userCoords.lng + 0.04],
@@ -406,7 +426,12 @@
 
             function showWholeKyiv() {
                 State.viewLock = 'kyiv';
+                State.searchBounds = null;
+                State.focusPlace = null;
+                State.focusKey = '';
                 setNearMeMode(false);
+                const here = document.getElementById('uxSearchHere');
+                if (here) here.hidden = true;
                 map.setView([KYIV_CENTER.lat, KYIV_CENTER.lng], KYIV_ZOOM, { animate: true });
                 try { syncMapMarkers(); } catch (_) {}
             }
@@ -2629,7 +2654,7 @@
                 const radiusChip = document.getElementById('radiusChip');
                 const sortChip = document.getElementById('sortChip');
                 if (!radiusMenu || !sortMenu || radiusMenu.childElementCount) return;
-                [['', 'Усі'], ['0.5', '500 м'], ['1', '1 км'], ['3', '3 км'], ['5', '5 км']].forEach(([value, label]) => {
+                [['', 'Усі'], ['0.5', '500 м'], ['1', '1 км'], ['3', '3 км'], ['5', '5 км'], ['10', '10 км']].forEach(([value, label]) => {
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.setAttribute('data-radius', value);
@@ -2963,6 +2988,20 @@
 
             function locationMatchesMapFilter(loc) {
                 if (State.area && !locationMatchesArea(loc, State.area)) return false;
+                if (State.focusPlace) {
+                    const focusLat = Number(loc.lat);
+                    const focusLng = Number(loc.lng);
+                    if (!Number.isFinite(focusLat) || !Number.isFinite(focusLng)) return false;
+                    const focusKm = State.radiusKm || 3;
+                    if (calculateDistance(State.focusPlace.lat, State.focusPlace.lng, focusLat, focusLng) > focusKm) return false;
+                }
+                if (State.searchBounds) {
+                    const boxLat = Number(loc.lat);
+                    const boxLng = Number(loc.lng);
+                    const box = State.searchBounds;
+                    if (!Number.isFinite(boxLat) || !Number.isFinite(boxLng)) return false;
+                    if (boxLat < box.south || boxLat > box.north || boxLng < box.west || boxLng > box.east) return false;
+                }
                 if (State.locationSearchQuery && !locationMatchesSearch(loc)) return false;
                 if (locationIsDiscreet(loc)) {
                     const searchingDiscreet = Boolean(State.locationSearchQuery) &&
@@ -3494,10 +3533,16 @@
                     if (!sheetEl) return;
                     const sheet = sheetEl.getBoundingClientRect();
                     const header = document.querySelector('.top-header')?.getBoundingClientRect();
+                    const dock = document.querySelector('.ux-dock')?.getBoundingClientRect();
+                    const chromeBottom = Math.max(
+                        header?.bottom || 0,
+                        dock && dock.height ? dock.bottom : 0
+                    );
                     let edgeTop = mobileSheetVisualTop(sheetEl);
                     // Край шторки, який заліз під пошук, не є видимим верхом картки.
-                    if (header && edgeTop < header.bottom - 4 && sheet.bottom > header.bottom + 24) {
-                        edgeTop = Math.max(edgeTop, header.bottom);
+                    // Нитки йдуть донизу, до країв картки, і не чіпляються до пошуку.
+                    if (chromeBottom && edgeTop < chromeBottom - 4 && sheet.bottom > chromeBottom + 24) {
+                        edgeTop = Math.max(edgeTop, chromeBottom);
                     }
                     const endY = edgeTop - hostRect.top + 1;
                     const inset = 18;
@@ -5526,6 +5571,79 @@
                 renderRecentViewed();
             }
 
+            const FOCUS_PLACES = [
+                { key: 'vynohradar', name: 'Виноградар', lat: 50.509, lng: 30.424, zoom: 14 },
+                { key: 'obolon', name: 'Оболонь', lat: 50.509, lng: 30.498, zoom: 14 },
+                { key: 'podil', name: 'Поділ', lat: 50.467, lng: 30.514, zoom: 15 },
+                { key: 'pechersk', name: 'Печерськ', lat: 50.426, lng: 30.543, zoom: 14 },
+                { key: 'troieshchyna', name: 'Троєщина', lat: 50.512, lng: 30.596, zoom: 13 },
+                { key: 'osokorky', name: 'Осокорки', lat: 50.395, lng: 30.616, zoom: 14 },
+                { key: 'pozniaky', name: 'Позняки', lat: 50.398, lng: 30.633, zoom: 14 },
+                { key: 'darnytsia', name: 'Дарниця', lat: 50.413, lng: 30.645, zoom: 14 },
+                { key: 'holosiiv', name: 'Голосіїв', lat: 50.397, lng: 30.508, zoom: 14 },
+                { key: 'teremky', name: 'Теремки', lat: 50.368, lng: 30.454, zoom: 14 },
+            ];
+
+            function categorySpriteId(loc) {
+                if (loc && loc.cat === 'medical' && getLocSubcats(loc).includes('dentistry')) return 'dentistry';
+                if (State.subcategory === 'dentistry' && loc && loc.cat === 'medical') return 'dentistry';
+                const byCat = {
+                    home: 'home_repair',
+                    furniture: 'home_repair',
+                    repair: 'repair',
+                    auto: 'auto',
+                    beauty: 'beauty',
+                    medical: 'health',
+                    legal: 'legal',
+                    education: 'education',
+                    pets: 'pets',
+                    it: 'it',
+                    events: 'events',
+                    sport: 'sport',
+                    food: 'food',
+                    moving: 'moving',
+                    rental: 'rental',
+                };
+                return byCat[loc && loc.cat] || 'home_repair';
+            }
+
+            function categorySpriteHtml(loc) {
+                const id = categorySpriteId(loc);
+                return '<svg class="ux-ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><use href="#ux-' + id + '"></use></svg>';
+            }
+
+            function densityPlanNow() {
+                if (!window.MapfixDensity) return null;
+                const bounds = map.getBounds();
+                let inView = 0;
+                (window.mockLocations || []).forEach((loc) => {
+                    if (!locationMatchesMapFilter(loc)) return;
+                    const lat = Number(loc.lat);
+                    const lng = Number(loc.lng);
+                    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                    if (bounds.contains(L.latLng(lat, lng))) inView += 1;
+                });
+                return window.MapfixDensity.plan({
+                    zoom: map.getZoom(),
+                    hasCategory: Boolean(State.category || State.subcategory || State.service),
+                    inViewCount: inView,
+                });
+            }
+
+            function densityKey(plan) {
+                if (!plan) return '';
+                return plan.disableClusteringAtZoom + ':' + plan.maxClusterRadius + ':' + (plan.pins ? 1 : 0);
+            }
+
+            function refreshMapDensity() {
+                const plan = densityPlanNow();
+                const key = densityKey(plan);
+                if (!plan || markersLayer._mapfixDensityKey === key) return;
+                const prev = fitMarkersOnSync;
+                fitMarkersOnSync = false;
+                try { syncMapMarkers(); } finally { fitMarkersOnSync = prev; }
+            }
+
             function shortMarkerName(loc) {
                 const raw = String(cardHeadingParts(loc).heading || loc.title || 'Майстер')
                     .replace(/\s+/g, ' ')
@@ -5561,16 +5679,21 @@
                         iconAnchor: [width / 2, 32],
                     });
                 }
-                const iconClass = categoryIconClass(loc.cat);
                 return L.divIcon({
                     className: 'mapfix-marker-wrap',
-                    html: `<div class="mapfix-marker-category${selectedClass}${pinDomainClass(loc.cat)}"><i class="fa-solid ${iconClass}"></i></div>`,
+                    html: `<div class="mapfix-marker-category${selectedClass}${pinDomainClass(loc.cat)}">${categorySpriteHtml(loc)}</div>`,
                     iconSize: [22, 22],
                     iconAnchor: [11, 11],
                 });
             }
 
             function syncMapMarkers() {
+                const plan = densityPlanNow();
+                if (plan) {
+                    markersLayer.options.disableClusteringAtZoom = plan.disableClusteringAtZoom;
+                    markersLayer.options.maxClusterRadius = plan.maxClusterRadius;
+                    markersLayer._mapfixDensityKey = densityKey(plan);
+                }
                 markersLayer.clearLayers();
                 if (!Array.isArray(window.mockLocations)) window.mockLocations = [];
                 window.mockLocations.forEach((loc) => {
@@ -5611,7 +5734,10 @@
                 highlightSelectedMarker(State.selectedLocation?.id);
 
                 const shouldFit =
+                    fitMarkersOnSync &&
                     !State.nearMe &&
+                    !State.searchBounds &&
+                    !State.focusPlace &&
                     (State.service ||
                     State.subcategory ||
                     State.category ||
@@ -5621,6 +5747,7 @@
                     map.fitBounds(bounds, { padding: [60, 60], maxZoom: 13 });
                 }
                 updateListingCount(visible.length);
+                try { window.dispatchEvent(new CustomEvent('mapfix-locations')); } catch (_) {}
             }
 
             function placesWordUa(count) {
@@ -5873,10 +6000,75 @@
                 return data?.source === 'gemini' ? 'gemini' : 'local';
             }
 
+            function loadPhraseDict() {
+                if (window.MapfixPhrase) return Promise.resolve(window.MapfixPhrase);
+                if (!loadPhraseDict.promise) {
+                    loadPhraseDict.promise = new Promise((resolve, reject) => {
+                        const script = document.createElement('script');
+                        script.src = '/js/phrase-dict.js?v=1';
+                        script.onload = () => resolve(window.MapfixPhrase);
+                        script.onerror = () => reject(new Error('phrase'));
+                        document.head.appendChild(script);
+                    });
+                }
+                return loadPhraseDict.promise;
+            }
+
+            function applyPhraseHit(hit) {
+                if (!hit) return false;
+                State.locationSearchQuery = '';
+                State.service = null;
+                State.selectedLocation = null;
+                State.aiSuggestions = [];
+                const searchField = document.getElementById('searchInput');
+                if (hit.area) applyDetectedArea(hit.area);
+                else if (hit.place) {
+                    const place = FOCUS_PLACES.find((row) => row.key === hit.place);
+                    if (place) {
+                        State.area = null;
+                        State.searchBounds = null;
+                        State.focusPlace = place;
+                        State.focusKey = place.key;
+                        State.viewLock = 'place';
+                        map.setView([place.lat, place.lng], place.zoom || 14, { animate: true });
+                    }
+                }
+                if (hit.cat) {
+                    State.category = hit.cat;
+                    State.subcategory = hit.sub || null;
+                }
+                closeMasterDetail();
+                revealMobileSheet('half');
+                commitSheetNavigation();
+                syncUI();
+                return true;
+            }
+
+            async function applyPhraseSearch(transcript) {
+                let dict = null;
+                try { dict = await loadPhraseDict(); } catch (_) { return false; }
+                const hit = dict && dict.resolve ? dict.resolve(transcript) : null;
+                if (!hit) return false;
+                applyPhraseHit(hit);
+                logAnalyticsSearch(transcript, 'map', countVisibleMatches(), {
+                    subcategory: State.subcategory || undefined,
+                    area: State.area || hit.place || undefined,
+                    router: 'local',
+                    engine: 'catalog',
+                });
+                const label = hit.label || 'Знайдено';
+                setVoiceUI('listening', label);
+                setTimeout(() => setVoiceUI('idle'), 1800);
+                try { window.dispatchEvent(new CustomEvent('mapfix-phrase')); } catch (_) {}
+                return true;
+            }
+
             async function runAiSearch(transcript) {
-                setVoiceUI('processing', 'Gemini аналізує запит...');
                 searchInput.value = transcript;
                 hideSearchSuggest();
+                setVoiceUI('processing', 'Шукаю...');
+                if (await applyPhraseSearch(transcript)) return;
+                setVoiceUI('processing', 'Gemini аналізує запит...');
                 // District is removed before /api/search-ai. Enter/submit only — not per keystroke.
                 const detected = window.MapfixSearchArea && typeof window.MapfixSearchArea.extractSearchArea === 'function'
                     ? window.MapfixSearchArea.extractSearchArea(transcript)
@@ -5975,63 +6167,59 @@
                 setTimeout(() => setVoiceUI('idle'), 1800);
             }
 
-            function startVoiceSearch() {
-                if (voiceBusy) return;
+            function captureVoice({ silent } = {}) {
+                if (voiceBusy) return Promise.reject(new Error('busy'));
                 if (!SpeechRecognition) {
-                    alert('Голосовий пошук не підтримується у цьому браузері. Спробуйте Chrome.');
-                    return;
+                    if (!silent) alert('Голосовий пошук не підтримується у цьому браузері. Спробуйте Chrome.');
+                    return Promise.reject(new Error('unsupported'));
                 }
-
-                voiceRecognition = new SpeechRecognition();
-                voiceRecognition.lang = 'uk-UA';
-                voiceRecognition.interimResults = false;
-                voiceRecognition.maxAlternatives = 1;
-                voiceRecognition.continuous = false;
-
-                voiceBusy = true;
-                let gotVoiceResult = false;
-                setVoiceUI('listening', 'Слухаю...');
-
-                voiceRecognition.onresult = async (event) => {
-                    gotVoiceResult = true;
-                    const transcript = event.results[0][0].transcript.trim();
-                    if (!transcript) {
-                        setVoiceUI('idle');
+                return new Promise((resolve, reject) => {
+                    voiceRecognition = new SpeechRecognition();
+                    voiceRecognition.lang = 'uk-UA';
+                    voiceRecognition.interimResults = false;
+                    voiceRecognition.maxAlternatives = 1;
+                    voiceRecognition.continuous = false;
+                    voiceBusy = true;
+                    let gotVoiceResult = false;
+                    setVoiceUI('listening', 'Слухаю...');
+                    voiceRecognition.onresult = (event) => {
+                        gotVoiceResult = true;
+                        const transcript = event.results[0][0].transcript.trim();
                         voiceBusy = false;
-                        return;
-                    }
+                        setVoiceUI('idle');
+                        if (!transcript) reject(new Error('empty'));
+                        else resolve(transcript);
+                    };
+                    voiceRecognition.onerror = (event) => {
+                        voiceBusy = false;
+                        setVoiceUI('idle');
+                        if (!silent && event.error !== 'aborted' && event.error !== 'no-speech') {
+                            alert('Помилка розпізнавання: ' + event.error);
+                        }
+                        reject(new Error(event.error || 'voice'));
+                    };
+                    voiceRecognition.onend = () => {
+                        if (!gotVoiceResult && voiceBusy) {
+                            voiceBusy = false;
+                            setVoiceUI('idle');
+                            reject(new Error('empty'));
+                        }
+                    };
                     try {
-                        await runAiSearch(transcript);
+                        voiceRecognition.start();
                     } catch (err) {
-                        alert(err.message);
-                        setVoiceUI('idle');
-                    } finally {
-                        voiceBusy = false;
-                    }
-                };
-
-                voiceRecognition.onerror = (event) => {
-                    voiceBusy = false;
-                    setVoiceUI('idle');
-                    if (event.error !== 'aborted' && event.error !== 'no-speech') {
-                        alert('Помилка розпізнавання: ' + event.error);
-                    }
-                };
-
-                voiceRecognition.onend = () => {
-                    if (!gotVoiceResult && voiceBusy) {
                         voiceBusy = false;
                         setVoiceUI('idle');
+                        if (!silent) alert('Не вдалося запустити мікрофон');
+                        reject(err);
                     }
-                };
+                });
+            }
 
-                try {
-                    voiceRecognition.start();
-                } catch (err) {
-                    voiceBusy = false;
-                    setVoiceUI('idle');
-                    alert('Не вдалося запустити мікрофон');
-                }
+            function startVoiceSearch() {
+                captureVoice()
+                    .then((transcript) => runAiSearch(transcript))
+                    .catch(() => {});
             }
 
             voiceSearchBtn.addEventListener('click', startVoiceSearch);
@@ -6548,4 +6736,111 @@
                     }, 8000);
                 }
             })();
+
+            const SHEET_AREAS = [
+                { key: 'kotsiubynske', name: 'Коцюбинське', kind: 'area' },
+                { key: 'akademmistechko', name: 'Академмістечко', kind: 'area' },
+                { key: 'sviatoshyn', name: 'Святошин', kind: 'area' },
+                { key: 'borshchahivka', name: 'Борщагівка', kind: 'area' },
+            ];
+
+            window.MapfixMap = {
+                get state() {
+                    return {
+                        category: State.category,
+                        subcategory: State.subcategory,
+                        area: State.area,
+                        radiusKm: State.radiusKm,
+                        focusKey: State.focusKey,
+                    };
+                },
+                groups() {
+                    return Array.isArray(window.__mapfixTaxonomy?.groups) ? window.__mapfixTaxonomy.groups : [];
+                },
+                groupRows,
+                count: countMasters,
+                select(cat, sub) { handleQuickChip(cat, sub || null); },
+                places() {
+                    return SHEET_AREAS.concat(FOCUS_PLACES.map((place) => ({
+                        key: place.key,
+                        name: place.name,
+                        kind: 'place',
+                    })));
+                },
+                applyArea(key) {
+                    const area = resolveMapArea(key);
+                    if (!area) return;
+                    State.viewLock = 'area';
+                    applyMapArea(area);
+                    syncUI();
+                },
+                applyPlace(key) {
+                    const place = FOCUS_PLACES.find((row) => row.key === key);
+                    if (!place) return;
+                    State.area = null;
+                    State.searchBounds = null;
+                    State.focusPlace = place;
+                    State.focusKey = place.key;
+                    State.viewLock = 'place';
+                    setNearMeMode(false);
+                    map.setView([place.lat, place.lng], place.zoom || 14, { animate: true });
+                    syncUI();
+                },
+                setRadius(km) {
+                    const n = Number(km);
+                    State.radiusKm = Number.isFinite(n) && n > 0 ? n : null;
+                    if (State.nearMe) setNearMeMode(true);
+                    syncMapMarkers();
+                    syncUI();
+                },
+                nearMe() {
+                    State.viewLock = 'near';
+                    State.searchBounds = null;
+                    State.focusPlace = null;
+                    State.focusKey = '';
+                    if (!State.radiusKm) State.radiusKm = 3;
+                    State.nearMe = true;
+                    locateUser({ center: true, fromButton: true });
+                },
+                searchHere() {
+                    const bounds = map.getBounds();
+                    State.searchBounds = {
+                        south: bounds.getSouth(),
+                        north: bounds.getNorth(),
+                        west: bounds.getWest(),
+                        east: bounds.getEast(),
+                    };
+                    State.area = null;
+                    State.focusPlace = null;
+                    State.focusKey = '';
+                    State.viewLock = 'here';
+                    setNearMeMode(false);
+                    syncMapMarkers();
+                    syncUI();
+                },
+                prefetchPhrase() {
+                    return loadPhraseDict().then(() => {
+                        try { window.dispatchEvent(new CustomEvent('mapfix-phrase')); } catch (_) {}
+                    }).catch(() => {});
+                },
+                peekPhrase(text) {
+                    return window.MapfixPhrase && window.MapfixPhrase.resolve
+                        ? window.MapfixPhrase.resolve(text)
+                        : null;
+                },
+                applyPhrase(text) { return applyPhraseSearch(text); },
+                voiceSupported: Boolean(SpeechRecognition),
+                listenOnce() { return captureVoice({ silent: true }); },
+            };
+
+            document.getElementById('uxSearchHere')?.addEventListener('click', () => {
+                window.MapfixMap.searchHere();
+            });
+            document.getElementById('uxViewToggle')?.addEventListener('click', () => {
+                const btn = document.getElementById('uxViewToggle');
+                const on = btn.getAttribute('aria-pressed') !== 'true';
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                btn.textContent = on ? 'Карта' : 'Список';
+                revealMobileSheet(on ? 'full' : 'peek');
+            });
         });
