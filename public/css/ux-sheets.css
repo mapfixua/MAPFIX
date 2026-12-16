@@ -39,16 +39,47 @@
   margin-bottom: 10px;
 }
 
-.ux-sheet-top input {
+.ux-search {
   flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ux-sheet-top input {
+  width: 100%;
   min-width: 0;
   height: 42px;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 0 12px;
+  padding: 0 40px 0 12px;
   font: 600 14px/1.2 Manrope, sans-serif;
   color: #0f172a;
   background: #f8fafc;
+}
+
+.ux-mic {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ux-mic[hidden] { display: none; }
+
+.ux-mic.is-on {
+  background: #fee2e2;
+  color: #dc2626;
 }
 
 .ux-sheet-close,

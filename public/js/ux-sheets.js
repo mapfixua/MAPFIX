@@ -91,7 +91,11 @@
       '<div class="ux-sheet-handle"></div>' +
       '<div class="ux-sheet-top">' +
       '<button type="button" class="ux-back" id="uxSheetBack" hidden>Назад</button>' +
+      '<div class="ux-search">' +
       '<input id="uxSheetSearch" type="search" placeholder="Пошук послуги" autocomplete="off" enterkeyhint="search">' +
+      '<button type="button" class="ux-mic" id="uxSheetMic" hidden aria-label="Голосовий пошук" title="Голосовий пошук">' +
+      '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 11a5 5 0 0 0 10 0M12 16v3M9 19h6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>' +
+      '</button></div>' +
       '<button type="button" class="ux-sheet-close" data-ux-close="1">Закрити</button>' +
       '</div>' +
       '<div class="ux-sheet-body" id="uxSheetBody"></div>' +
@@ -99,7 +103,40 @@
     document.body.appendChild(host);
     host.addEventListener('click', onClick);
     host.querySelector('#uxSheetSearch').addEventListener('input', onSearch);
+    const mic = host.querySelector('#uxSheetMic');
+    if (mic) mic.addEventListener('click', onMic);
     return host;
+  }
+
+  function syncMic() {
+    const mic = host && host.querySelector('#uxSheetMic');
+    if (!mic) return;
+    const ok = Boolean(window.MapfixMap && window.MapfixMap.voiceSupported && window.MapfixMap.listenOnce);
+    mic.hidden = !ok;
+  }
+
+  async function onMic(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const map = api();
+    const mic = host.querySelector('#uxSheetMic');
+    const input = host.querySelector('#uxSheetSearch');
+    if (!map || !map.listenOnce || !input) return;
+    mic.classList.add('is-on');
+    try {
+      const text = await map.listenOnce();
+      if (!text) return;
+      input.value = text;
+      query = text;
+      showSmall = false;
+      const applied = await map.applyPhrase(text);
+      if (applied) close();
+      else render();
+    } catch (_) {
+      /* no speech or the browser has no recogniser */
+    } finally {
+      if (mic) mic.classList.remove('is-on');
+    }
   }
 
   function onSearch(event) {
@@ -127,6 +164,7 @@
       input.placeholder = mode === 'where' ? 'Район або мікрорайон' : 'Пошук послуги';
     }
     host.hidden = false;
+    syncMic();
     if (!host.dataset.bound) {
       host.dataset.bound = '1';
       window.addEventListener('mapfix-locations', render);

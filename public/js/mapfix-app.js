@@ -5609,7 +5609,7 @@
 
             function categorySpriteHtml(loc) {
                 const id = categorySpriteId(loc);
-                return '<svg class="ux-ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#ux-' + id + '"></use></svg>';
+                return '<svg class="ux-ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><use href="#ux-' + id + '"></use></svg>';
             }
 
             function densityPlanNow() {
@@ -6167,63 +6167,59 @@
                 setTimeout(() => setVoiceUI('idle'), 1800);
             }
 
-            function startVoiceSearch() {
-                if (voiceBusy) return;
+            function captureVoice({ silent } = {}) {
+                if (voiceBusy) return Promise.reject(new Error('busy'));
                 if (!SpeechRecognition) {
-                    alert('Голосовий пошук не підтримується у цьому браузері. Спробуйте Chrome.');
-                    return;
+                    if (!silent) alert('Голосовий пошук не підтримується у цьому браузері. Спробуйте Chrome.');
+                    return Promise.reject(new Error('unsupported'));
                 }
-
-                voiceRecognition = new SpeechRecognition();
-                voiceRecognition.lang = 'uk-UA';
-                voiceRecognition.interimResults = false;
-                voiceRecognition.maxAlternatives = 1;
-                voiceRecognition.continuous = false;
-
-                voiceBusy = true;
-                let gotVoiceResult = false;
-                setVoiceUI('listening', 'Слухаю...');
-
-                voiceRecognition.onresult = async (event) => {
-                    gotVoiceResult = true;
-                    const transcript = event.results[0][0].transcript.trim();
-                    if (!transcript) {
-                        setVoiceUI('idle');
+                return new Promise((resolve, reject) => {
+                    voiceRecognition = new SpeechRecognition();
+                    voiceRecognition.lang = 'uk-UA';
+                    voiceRecognition.interimResults = false;
+                    voiceRecognition.maxAlternatives = 1;
+                    voiceRecognition.continuous = false;
+                    voiceBusy = true;
+                    let gotVoiceResult = false;
+                    setVoiceUI('listening', 'Слухаю...');
+                    voiceRecognition.onresult = (event) => {
+                        gotVoiceResult = true;
+                        const transcript = event.results[0][0].transcript.trim();
                         voiceBusy = false;
-                        return;
-                    }
+                        setVoiceUI('idle');
+                        if (!transcript) reject(new Error('empty'));
+                        else resolve(transcript);
+                    };
+                    voiceRecognition.onerror = (event) => {
+                        voiceBusy = false;
+                        setVoiceUI('idle');
+                        if (!silent && event.error !== 'aborted' && event.error !== 'no-speech') {
+                            alert('Помилка розпізнавання: ' + event.error);
+                        }
+                        reject(new Error(event.error || 'voice'));
+                    };
+                    voiceRecognition.onend = () => {
+                        if (!gotVoiceResult && voiceBusy) {
+                            voiceBusy = false;
+                            setVoiceUI('idle');
+                            reject(new Error('empty'));
+                        }
+                    };
                     try {
-                        await runAiSearch(transcript);
+                        voiceRecognition.start();
                     } catch (err) {
-                        alert(err.message);
-                        setVoiceUI('idle');
-                    } finally {
-                        voiceBusy = false;
-                    }
-                };
-
-                voiceRecognition.onerror = (event) => {
-                    voiceBusy = false;
-                    setVoiceUI('idle');
-                    if (event.error !== 'aborted' && event.error !== 'no-speech') {
-                        alert('Помилка розпізнавання: ' + event.error);
-                    }
-                };
-
-                voiceRecognition.onend = () => {
-                    if (!gotVoiceResult && voiceBusy) {
                         voiceBusy = false;
                         setVoiceUI('idle');
+                        if (!silent) alert('Не вдалося запустити мікрофон');
+                        reject(err);
                     }
-                };
+                });
+            }
 
-                try {
-                    voiceRecognition.start();
-                } catch (err) {
-                    voiceBusy = false;
-                    setVoiceUI('idle');
-                    alert('Не вдалося запустити мікрофон');
-                }
+            function startVoiceSearch() {
+                captureVoice()
+                    .then((transcript) => runAiSearch(transcript))
+                    .catch(() => {});
             }
 
             voiceSearchBtn.addEventListener('click', startVoiceSearch);
@@ -6833,6 +6829,8 @@
                         : null;
                 },
                 applyPhrase(text) { return applyPhraseSearch(text); },
+                voiceSupported: Boolean(SpeechRecognition),
+                listenOnce() { return captureVoice({ silent: true }); },
             };
 
             document.getElementById('uxSearchHere')?.addEventListener('click', () => {
