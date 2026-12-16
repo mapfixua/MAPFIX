@@ -80,6 +80,171 @@
     return String(text || '').toLowerCase().includes(q);
   }
 
+  function shouldDismiss(dy, height, velocity) {
+    if (dy < 10) return false;
+    if (velocity > 0.7 && dy > 28) return true;
+    return height > 0 && dy > height * 0.25;
+  }
+
+  function sheetBody(sheet) {
+    return sheet.querySelector('.ux-sheet-body');
+  }
+
+  function isSheetControl(target) {
+    return !!target.closest('select, .ux-mic, .ux-sheet-close, .ux-back');
+  }
+
+  function bindSwipe(sheet) {
+    if (!sheet || sheet.dataset.swipe) return;
+    sheet.dataset.swipe = '1';
+    let drag = null;
+
+    function scroller() {
+      return sheetBody(sheet);
+    }
+
+    function syncTouchAction() {
+      const body = scroller();
+      if (!body) return;
+      body.style.touchAction = body.scrollTop <= 0 ? 'none' : 'pan-y';
+    }
+
+    function pointOf(e) {
+      const t = e.touches && e.touches[0] ? e.touches[0] : e.changedTouches && e.changedTouches[0] ? e.changedTouches[0] : e;
+      return { x: t.clientX, y: t.clientY };
+    }
+
+    function begin(e, fromTouch) {
+      if (!fromTouch && e.pointerType === 'touch') return;
+      if (!fromTouch && e.pointerType === 'mouse' && e.button !== 0) return;
+      if (isSheetControl(e.target)) return;
+      const p = pointOf(e);
+      const fromChrome = !!e.target.closest('.ux-sheet-handle, .ux-sheet-top');
+      const onField = !!e.target.closest('input, textarea');
+      const body = scroller();
+      const atTop = !body || body.scrollTop <= 0;
+      if (!fromChrome && !atTop) return;
+      drag = {
+        y: p.y,
+        x: p.x,
+        lastY: p.y,
+        lastT: performance.now(),
+        fromChrome: fromChrome,
+        onField: onField,
+        mode: null,
+        dy: 0,
+        vel: 0,
+        baseScroll: body ? body.scrollTop : 0,
+      };
+      if (fromChrome && !onField && e.cancelable) e.preventDefault();
+    }
+
+    function move(e) {
+      if (!drag) return;
+      const p = pointOf(e);
+      const dy = p.y - drag.y;
+      const now = performance.now();
+      const dt = now - drag.lastT;
+      if (dt > 0) drag.vel = (p.y - drag.lastY) / dt;
+      drag.lastY = p.y;
+      drag.lastT = now;
+      const body = scroller();
+      const atTop = !body || body.scrollTop <= 0;
+      if (drag.mode === null) {
+        if (Math.abs(dy) < 8 && Math.abs(p.x - drag.x) < 8) {
+          if (drag.fromChrome && e.cancelable) e.preventDefault();
+          return;
+        }
+        if (!drag.fromChrome && dy < 0) {
+          drag.mode = 'scroll';
+        } else if (drag.fromChrome || (atTop && dy > 0)) {
+          drag.mode = 'sheet';
+          sheet.classList.add('is-dragging');
+        } else {
+          drag.mode = 'scroll';
+        }
+      }
+      if (drag.mode === 'scroll') {
+        if (body && dy < 0) body.scrollTop = Math.max(0, drag.baseScroll - dy);
+        if (body && body.scrollTop <= 0 && dy > 10) {
+          drag.mode = 'sheet';
+          drag.y = p.y;
+          drag.dy = 0;
+          sheet.classList.add('is-dragging');
+        } else {
+          return;
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      drag.dy = Math.max(0, p.y - drag.y);
+      sheet.style.transform = 'translate3d(0,' + drag.dy + 'px,0)';
+    }
+
+    function end() {
+      if (!drag) return;
+      const moved = drag.mode === 'sheet';
+      const dy = drag.dy;
+      const vel = drag.vel;
+      drag = null;
+      sheet.classList.remove('is-dragging');
+      syncTouchAction();
+      if (dy > 10) {
+        sheet.dataset.blockClick = '1';
+        setTimeout(() => { sheet.dataset.blockClick = ''; }, 400);
+      }
+      if (!moved) {
+        sheet.style.transform = '';
+        return;
+      }
+      const height = sheet.getBoundingClientRect().height || sheet.offsetHeight || 1;
+      if (shouldDismiss(dy, height, vel)) {
+        sheet.style.transition = 'transform 180ms ease';
+        sheet.style.transform = 'translate3d(0,100%,0)';
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          sheet.removeEventListener('transitionend', finish);
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+          close();
+        };
+        sheet.addEventListener('transitionend', finish);
+        setTimeout(finish, 240);
+      } else {
+        sheet.style.transition = 'transform 180ms ease';
+        sheet.style.transform = 'translate3d(0,0,0)';
+        sheet.addEventListener('transitionend', () => {
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+        }, { once: true });
+      }
+    }
+
+    sheet.addEventListener('click', (e) => {
+      if (sheet.dataset.blockClick !== '1') return;
+      sheet.dataset.blockClick = '';
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    sheet.addEventListener('touchstart', (e) => begin(e, true), { passive: false });
+    sheet.addEventListener('touchmove', move, { passive: false });
+    sheet.addEventListener('touchend', end);
+    sheet.addEventListener('touchcancel', end);
+    sheet.addEventListener('pointerdown', (e) => begin(e, false));
+    window.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerType === 'touch') return;
+      move(e);
+    }, { passive: false });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') return;
+      end();
+    });
+    const body = scroller();
+    if (body) body.addEventListener('scroll', syncTouchAction, { passive: true });
+    syncTouchAction();
+  }
+
   function ensure() {
     if (host) return host;
     host = document.createElement('div');
@@ -101,6 +266,7 @@
       '<div class="ux-sheet-body" id="uxSheetBody"></div>' +
       '</div>';
     document.body.appendChild(host);
+    bindSwipe(host.querySelector('.ux-sheet'));
     host.addEventListener('click', onClick);
     host.querySelector('#uxSheetSearch').addEventListener('input', onSearch);
     const mic = host.querySelector('#uxSheetMic');
@@ -164,6 +330,11 @@
       input.placeholder = mode === 'where' ? 'Район або мікрорайон' : 'Пошук послуги';
     }
     host.hidden = false;
+    const sheet = host.querySelector('.ux-sheet');
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+    }
     syncMic();
     if (!host.dataset.bound) {
       host.dataset.bound = '1';
@@ -174,7 +345,14 @@
   }
 
   function close() {
-    if (host) host.hidden = true;
+    if (!host) return;
+    const sheet = host.querySelector('.ux-sheet');
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      sheet.classList.remove('is-dragging');
+    }
+    host.hidden = true;
     groupId = null;
   }
 
@@ -351,5 +529,7 @@
     return escapeText(value).replace(/"/g, '&quot;');
   }
 
-  window.MapfixSheets = { open, close };
+  const sheetsApi = { open, close, shouldDismiss };
+  if (typeof window !== 'undefined') window.MapfixSheets = sheetsApi;
+  if (typeof module === 'object' && module.exports) module.exports = { shouldDismiss };
 })();

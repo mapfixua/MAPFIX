@@ -1970,7 +1970,19 @@
                         if (b.t - a.t >= 16) vel = (b.y - a.y) / (b.t - a.t);
                     }
                     userAdjusted = true;
-                    finishSnap(nearest(translate, vel, translate - gestureOrigin), true);
+                    const dragged = translate - gestureOrigin;
+                    const openH = Math.max(1, viewH() * 0.92 - snapY(snap));
+                    const flickDown = vel > 0.7 && dragged > 28;
+                    if (!State.selectedLocation && snap !== 'peek' && (dragged > openH * 0.25 || flickDown)) {
+                        finishSnap('peek', true);
+                        const listBtn = document.getElementById('uxViewToggle');
+                        if (listBtn) {
+                            listBtn.setAttribute('aria-pressed', 'false');
+                            listBtn.textContent = 'Список';
+                        }
+                        return;
+                    }
+                    finishSnap(nearest(translate, vel, dragged), true);
                 }
                 sidebar.addEventListener('pointerdown', onDown);
                 sidebar.addEventListener('touchmove', (e) => {
