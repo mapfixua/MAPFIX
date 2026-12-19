@@ -1594,8 +1594,12 @@
                 }
                 if (typeof window.__mapfixRelayoutSheet === 'function') window.__mapfixRelayoutSheet();
                 if (typeof positionPinLink === 'function' && State.selectedLocation) positionPinLink();
+                if (typeof syncSearchSuggestViewport === 'function') syncSearchSuggestViewport();
             });
-            window.visualViewport?.addEventListener('scroll', syncMobileViewport);
+            window.visualViewport?.addEventListener('scroll', () => {
+                syncMobileViewport();
+                if (typeof syncSearchSuggestViewport === 'function') syncSearchSuggestViewport();
+            });
 
             function expandBottomSheet() {
                 if (isMobileLayout()) {
@@ -6179,10 +6183,51 @@
                 setTimeout(() => setVoiceUI('idle'), 1800);
             }
 
+            let mapToastTimer = null;
+
+            function showMapToast(message) {
+                const text = String(message || '').trim();
+                if (!text) return;
+                let toast = document.getElementById('mapToast');
+                if (!toast) {
+                    toast = document.createElement('div');
+                    toast.id = 'mapToast';
+                    toast.className = 'map-toast';
+                    toast.setAttribute('role', 'status');
+                    document.body.appendChild(toast);
+                }
+                toast.textContent = text;
+                toast.hidden = false;
+                clearTimeout(mapToastTimer);
+                mapToastTimer = setTimeout(() => {
+                    toast.hidden = true;
+                }, 6500);
+            }
+
+            function voiceErrorMessage(code) {
+                const error = String(code || '');
+                if (error === 'not-allowed' || error === 'service-not-allowed') {
+                    return 'Немає доступу до мікрофона. Дозвольте мікрофон у налаштуваннях сайту в браузері. Якщо MapFix відкрито з месенджера, відкрийте сайт у Chrome.';
+                }
+                if (error === 'audio-capture') {
+                    return 'Не вдалося увімкнути мікрофон. Перевірте, чи він не зайнятий іншою програмою.';
+                }
+                if (error === 'no-speech') {
+                    return 'Не почув запит. Спробуйте ще раз.';
+                }
+                if (error === 'network') {
+                    return 'Немає мережі для голосового пошуку. Перевірте з’єднання.';
+                }
+                if (error === 'unsupported') {
+                    return 'Голосовий пошук не підтримується в цьому браузері. Спробуйте Chrome.';
+                }
+                return 'Не вдалося розпізнати голос. Спробуйте ще раз.';
+            }
+
             function captureVoice({ silent } = {}) {
                 if (voiceBusy) return Promise.reject(new Error('busy'));
                 if (!SpeechRecognition) {
-                    if (!silent) alert('Голосовий пошук не підтримується у цьому браузері. Спробуйте Chrome.');
+                    if (!silent) showMapToast(voiceErrorMessage('unsupported'));
                     return Promise.reject(new Error('unsupported'));
                 }
                 return new Promise((resolve, reject) => {
@@ -6205,8 +6250,8 @@
                     voiceRecognition.onerror = (event) => {
                         voiceBusy = false;
                         setVoiceUI('idle');
-                        if (!silent && event.error !== 'aborted' && event.error !== 'no-speech') {
-                            alert('Помилка розпізнавання: ' + event.error);
+                        if (!silent && event.error !== 'aborted') {
+                            showMapToast(voiceErrorMessage(event.error));
                         }
                         reject(new Error(event.error || 'voice'));
                     };
@@ -6222,7 +6267,7 @@
                     } catch (err) {
                         voiceBusy = false;
                         setVoiceUI('idle');
-                        if (!silent) alert('Не вдалося запустити мікрофон');
+                        if (!silent) showMapToast('Не вдалося запустити мікрофон. Спробуйте ще раз.');
                         reject(err);
                     }
                 });
@@ -6259,7 +6304,25 @@
                 if (!box) return;
                 box.hidden = true;
                 box.innerHTML = '';
+                box.style.removeProperty('max-height');
+                document.getElementById('app-shell')?.classList.remove('search-suggest-open');
                 searchInput.setAttribute('aria-expanded', 'false');
+            }
+
+            function syncSearchSuggestViewport() {
+                const box = document.getElementById('searchSuggest');
+                const shell = document.getElementById('app-shell');
+                if (!box || box.hidden || !isMobileLayout()) {
+                    shell?.classList.remove('search-suggest-open');
+                    if (box) box.style.removeProperty('max-height');
+                    return;
+                }
+                shell?.classList.add('search-suggest-open');
+                const vv = window.visualViewport;
+                const top = box.getBoundingClientRect().top;
+                const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+                const max = Math.max(120, Math.floor(bottom - top - 10));
+                box.style.maxHeight = max + 'px';
             }
 
             function collectSearchSuggestions(query) {
@@ -6399,6 +6462,7 @@
                 }
                 box.hidden = false;
                 searchInput.setAttribute('aria-expanded', 'true');
+                syncSearchSuggestViewport();
             }
 
             searchInput.addEventListener('input', () => {
