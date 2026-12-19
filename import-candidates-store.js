@@ -5,6 +5,29 @@ const { screenLocation, screeningSummary } = require('./location-screening.js');
 
 const TABLE = 'import_candidates';
 const SERVICE_ROLE_ERROR = { message: 'SUPABASE_SERVICE_ROLE_KEY is not set' };
+const WAVE_COLUMNS = 'wave';
+const APPROVE_COLUMNS = 'id,status,dedup_status,needs_review,verification,wave';
+const PUBLISH_COLUMNS = [
+  'id',
+  'place_id',
+  'wave',
+  'status',
+  'dedup_status',
+  'proposed_cat',
+  'proposed_subcats',
+  'proposed_services',
+  'proposed_title',
+  'proposed_phone',
+  'proposed_address',
+  'proposed_lat',
+  'proposed_lng',
+  'proposed_working_hours',
+  'raw_payload',
+  'business_status',
+  'last_review_at',
+  'review_dates',
+  'verification',
+].join(',');
 
 function serviceClient() {
   const client = getServiceRoleClient();
@@ -109,6 +132,43 @@ async function listImportCandidates({ wave, status, limit = 200 } = {}) {
   return { ok: true, rows: data || [] };
 }
 
+async function listImportCandidateWaves() {
+  const { client, error: clientError } = serviceClient();
+  if (!client) return { ok: false, error: clientError, waves: [] };
+  const waves = new Set();
+  const pageSize = 1000;
+  for (let from = 0; from < 20000; from += pageSize) {
+    const { data, error } = await client
+      .from(TABLE)
+      .select(WAVE_COLUMNS)
+      .order('wave', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) return { ok: false, error, waves: [] };
+    for (const row of data || []) {
+      const wave = String(row?.wave || '').trim();
+      if (wave) waves.add(wave);
+    }
+    if (!data || data.length < pageSize) break;
+  }
+  return { ok: true, waves: [...waves].sort((a, b) => a.localeCompare(b, 'uk')) };
+}
+
+async function getImportCandidatesByIds(ids, columns) {
+  const { client, error: clientError } = serviceClient();
+  if (!client) return { ok: false, error: clientError, rows: [] };
+  const wanted = Array.isArray(ids) ? ids.map(String).filter(Boolean) : [];
+  if (!wanted.length) return { ok: true, rows: [] };
+  const select = columns || APPROVE_COLUMNS;
+  const rows = [];
+  for (let i = 0; i < wanted.length; i += 100) {
+    const chunk = wanted.slice(i, i + 100);
+    const { data, error } = await client.from(TABLE).select(select).in('id', chunk);
+    if (error) return { ok: false, error, rows: [] };
+    rows.push(...(data || []));
+  }
+  return { ok: true, rows };
+}
+
 async function listImportCandidatesNeedingClassify({ wave, afterId, limit = 20 } = {}) {
   const { client, error: clientError } = serviceClient();
   if (!client) return { ok: false, error: clientError, rows: [] };
@@ -177,11 +237,16 @@ function approvable(row) {
 }
 
 async function bulkApproveImportCandidates({ wave, ids } = {}) {
-  const listed = await listImportCandidates({ wave, status: 'pending', limit: 500 });
+  const wanted = Array.isArray(ids) && ids.length ? new Set(ids.map((id) => String(id).toLowerCase())) : null;
+  let listed;
+  if (wanted) {
+    listed = await getImportCandidatesByIds([...wanted], APPROVE_COLUMNS);
+  } else {
+    listed = await listImportCandidates({ wave, status: 'pending', limit: 500 });
+  }
   if (!listed.ok) return listed;
-  const wanted = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
   const targets = listed.rows.filter((row) => {
-    if (wanted && !wanted.has(String(row.id))) return false;
+    if (wanted && !wanted.has(String(row.id).toLowerCase())) return false;
     if (wanted) return approvable(row);
     return (
       approvable(row) &&
@@ -202,6 +267,8 @@ async function bulkApproveImportCandidates({ wave, ids } = {}) {
 module.exports = {
   upsertImportCandidates,
   listImportCandidates,
+  listImportCandidateWaves,
+  getImportCandidatesByIds,
   listImportCandidatesNeedingClassify,
   listStagedForDedup,
   getImportCandidate,
@@ -210,4 +277,6 @@ module.exports = {
   approvable,
   applyScreening,
   screeningVerdict,
+  APPROVE_COLUMNS,
+  PUBLISH_COLUMNS,
 };
