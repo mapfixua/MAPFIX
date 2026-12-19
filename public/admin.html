@@ -1413,7 +1413,7 @@
               Видалені картки не відновлюються, зайняті майстром не перезаписуються.
             </p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px">
-              <div class="field-block" style="margin:0;min-width:120px">
+              <div class="field-block" style="margin:0;min-width:180px">
                 <label for="placesV2Wave">Хвиля</label>
                 <select id="placesV2Wave">
                   <option value="A">A — сантехнік, кондиціонери, стоматологія, телефони, компʼютери, вет, пекарня</option>
@@ -1440,6 +1440,28 @@
               <button type="button" id="placesV2ResetWave" class="btn-secondary" style="width:auto">Скинути хвилю A</button>
               <button type="button" id="placesV2Backfill" class="btn-secondary" style="width:auto">Backfill place_id (dry-run)</button>
               <button type="button" id="placesV2BackfillWrite" class="btn-danger" style="width:auto">Записати place_id</button>
+            </div>
+            <div class="field-block" style="margin:12px 0;padding:12px;border:1px solid #e4e6eb;border-radius:12px;background:#f8fafc">
+              <label for="placesV2IdList">Список ID кандидатів</label>
+              <textarea id="placesV2IdList" rows="4" placeholder='["uuid-1","uuid-2"] або через кому / новий рядок'></textarea>
+              <p class="field-hint" id="placesV2IdCount" style="margin-top:0">Розпізнано унікальних ID: 0. ID беруться з карток черги.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="placesV2ApproveIds" style="width:auto">Схвалити за списком ID</button>
+                <button type="button" id="placesV2PublishIds" class="btn-secondary" style="width:auto">Опублікувати за списком ID</button>
+              </div>
+              <div id="placesV2PublishResult" style="display:none;margin-top:10px">
+                <p class="field-hint" id="placesV2PublishCount" style="margin:0 0 6px"></p>
+                <textarea id="placesV2CreatedIds" rows="3" readonly></textarea>
+                <button type="button" id="placesV2CopyCreatedIds" class="btn-secondary btn-small">Копіювати created_location_ids</button>
+              </div>
+            </div>
+            <div class="field-block" style="margin:12px 0;padding:12px;border:1px solid #e4e6eb;border-radius:12px;background:#f8fafc">
+              <label for="placesV2ImportWave">Нова партія кандидатів (JSON)</label>
+              <input type="text" id="placesV2ImportWave" placeholder="Назва хвилі, наприклад osm-2026-12" autocomplete="off">
+              <input type="file" id="placesV2ImportFile" accept="application/json,.json">
+              <textarea id="placesV2ImportJson" rows="5" placeholder='[{"place_id":"osm:node/1","proposed_title":"Назва","proposed_lat":50.45,"proposed_lng":30.52}]'></textarea>
+              <button type="button" id="placesV2ImportBatch" class="btn-secondary" style="width:auto">Завантажити в import_candidates</button>
+              <p class="field-hint" style="margin-bottom:0">Рядки потрапляють лише в чергу зі статусом pending. На карту нічого не публікується.</p>
             </div>
             <p class="field-hint" id="placesV2RunProgress" style="margin-top:0"></p>
             <p class="field-hint" id="placesV2RunError" style="margin-top:0;display:none"></p>

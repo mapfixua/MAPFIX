@@ -11,14 +11,23 @@ const { getServiceRoleClient } = require('../supabaseClient.js');
 const {
   upsertImportCandidates,
   listImportCandidates,
+  listImportCandidateWaves,
+  getImportCandidatesByIds,
   listImportCandidatesNeedingClassify,
   listStagedForDedup,
   getImportCandidate,
   updateImportCandidate,
   bulkApproveImportCandidates,
   approvable,
+  PUBLISH_COLUMNS,
 } = require('../import-candidates-store.js');
 const { selectPublishable } = require('../places-publish.js');
+const {
+  normalizeCandidateWave,
+  parseCandidateIds,
+  extractCandidateList,
+  prepareCandidateBatch,
+} = require('../places-v2-batch.js');
 const { clientError, logError } = require('../http-errors.js');
 
 function migrationHint(message) {
@@ -53,6 +62,16 @@ function placesApiKey() {
   return process.env.GOOGLE_PLACES_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '';
 }
 
+function candidateWave(value) {
+  const wave = normalizeCandidateWave(value);
+  return wave || undefined;
+}
+
+function idsFromBody(body) {
+  if (!Array.isArray(body?.ids)) return { present: false, parsed: { ok: true, ids: [], invalid: [] } };
+  return { present: true, parsed: parseCandidateIds(body.ids) };
+}
+
 function mountPlacesV2Admin(app, deps) {
   const { requireAuth, requireAdmin, readData, persistLocationsPatch } = deps;
 
@@ -73,10 +92,24 @@ function mountPlacesV2Admin(app, deps) {
     }
   });
 
+  app.get('/api/admin/places-v2/waves', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      if (!requireServiceRole(res)) return;
+      const listed = await listImportCandidateWaves();
+      if (!listed.ok) {
+        return res.status(500).json({ error: migrationHint(listed.error?.message) || 'Не вдалося прочитати хвилі' });
+      }
+      const waves = listed.waves.includes('A') ? listed.waves : ['A', ...listed.waves];
+      res.json({ ok: true, waves });
+    } catch (err) {
+      clientError(res, 500, err, 'Не вдалося прочитати хвилі', 'places-v2-waves');
+    }
+  });
+
   app.get('/api/admin/places-v2/candidates', requireAuth, requireAdmin, async (req, res) => {
     try {
       const listed = await listImportCandidates({
-        wave: req.query.wave ? String(req.query.wave).toUpperCase() : undefined,
+        wave: candidateWave(req.query.wave),
         status: req.query.status ? String(req.query.status) : undefined,
         limit: Number(req.query.limit) || 200,
       });
@@ -259,9 +292,21 @@ function mountPlacesV2Admin(app, deps) {
 
   app.post('/api/admin/places-v2/bulk-approve', requireAuth, requireAdmin, async (req, res) => {
     try {
+      const { present, parsed } = idsFromBody(req.body);
+      if (present) {
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        if (!parsed.ids.length) return res.status(400).json({ error: 'Немає коректних ID кандидатів' });
+        const result = await bulkApproveImportCandidates({ ids: parsed.ids });
+        if (!result.ok) return res.status(500).json({ error: result.error?.message || 'Помилка' });
+        return res.json({
+          ok: true,
+          approved: result.approved,
+          considered: result.considered,
+          invalid: parsed.invalid,
+        });
+      }
       const result = await bulkApproveImportCandidates({
-        wave: req.body?.wave ? String(req.body.wave).toUpperCase() : undefined,
-        ids: Array.isArray(req.body?.ids) ? req.body.ids : undefined,
+        wave: candidateWave(req.body?.wave),
       });
       if (!result.ok) return res.status(500).json({ error: result.error?.message || 'Помилка' });
       res.json({ ok: true, approved: result.approved, considered: result.considered });
@@ -272,11 +317,20 @@ function mountPlacesV2Admin(app, deps) {
 
   app.post('/api/admin/places-v2/publish', requireAuth, requireAdmin, async (req, res) => {
     try {
-      const wave = req.body?.wave ? String(req.body.wave).toUpperCase() : undefined;
-      const listed = await listImportCandidates({ wave, status: 'approved', limit: 500 });
-      if (!listed.ok) return res.status(500).json({ error: listed.error?.message || 'Помилка' });
-      const ids = Array.isArray(req.body?.ids) ? new Set(req.body.ids.map(String)) : null;
-      const rows = listed.rows.filter((row) => !ids || ids.has(String(row.id)));
+      const { present, parsed } = idsFromBody(req.body);
+      let rows;
+      if (present) {
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        if (!parsed.ids.length) return res.status(400).json({ error: 'Немає коректних ID кандидатів' });
+        const listed = await getImportCandidatesByIds(parsed.ids, PUBLISH_COLUMNS);
+        if (!listed.ok) return res.status(500).json({ error: listed.error?.message || 'Помилка' });
+        rows = listed.rows;
+      } else {
+        const wave = candidateWave(req.body?.wave);
+        const listed = await listImportCandidates({ wave, status: 'approved', limit: 500 });
+        if (!listed.ok) return res.status(500).json({ error: listed.error?.message || 'Помилка' });
+        rows = listed.rows;
+      }
       const data = await readData();
       const { created, skipped } = selectPublishable(rows, data.mockLocations || [], data.masterCatalog || {});
       if (created.length) {
@@ -293,15 +347,51 @@ function mountPlacesV2Admin(app, deps) {
           published_location_id: item.location.id,
         });
       }
+      const createdLocationIds = created.map((item) => item.location.id);
       res.json({
         ok: true,
         importSource: 'places_v2',
         published: created.length,
+        created_location_ids: createdLocationIds,
         skipped,
       });
     } catch (err) {
       console.error('[POST /api/admin/places-v2/publish]', err.message);
       clientError(res, 500, err, 'Публікація не виконана', 'places-v2-publish');
+    }
+  });
+
+  app.post('/api/admin/places-v2/import-batch', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      if (!requireServiceRole(res)) return;
+      const extracted = extractCandidateList(req.body || {});
+      if (extracted.error) return res.status(400).json({ error: extracted.error });
+      const data = await readData();
+      const prepared = prepareCandidateBatch(extracted.candidates, {
+        wave: extracted.wave || req.body?.wave,
+        locations: data.mockLocations || [],
+      });
+      if (!prepared.ok) return res.status(400).json({ error: prepared.error });
+      if (!prepared.candidates.length) {
+        return res.status(400).json({ error: 'Немає валідних кандидатів', invalid: prepared.invalid });
+      }
+      const saved = await upsertImportCandidates(prepared.candidates, {
+        existingLocations: data.mockLocations || [],
+      });
+      if (!saved.ok) {
+        return res.status(500).json({ error: migrationHint(saved.error?.message) || 'Не вдалося записати кандидатів' });
+      }
+      res.json({
+        ok: true,
+        wave: prepared.wave,
+        upserted: saved.upserted,
+        kept: saved.kept,
+        invalid: prepared.invalid,
+        pendingOnly: true,
+      });
+    } catch (err) {
+      console.error('[POST /api/admin/places-v2/import-batch]', err.message);
+      clientError(res, 500, err, 'Імпорт кандидатів не виконано', 'places-v2-import-batch');
     }
   });
 }

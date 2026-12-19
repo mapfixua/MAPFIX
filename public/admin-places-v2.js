@@ -78,7 +78,73 @@
     return data;
   }
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  function parseIdList(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    let tokens = [];
+    if (raw.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw);
+        tokens = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        tokens = [];
+      }
+    } else {
+      tokens = raw.split(/[\s,;]+/).filter(Boolean);
+    }
+    const seen = new Set();
+    const ids = [];
+    tokens.forEach((token) => {
+      const value = String(token == null ? '' : token).trim().toLowerCase();
+      if (!UUID_RE.test(value) || seen.has(value)) return;
+      seen.add(value);
+      ids.push(value);
+    });
+    return ids;
+  }
+
+  function refreshIdCount() {
+    const ids = parseIdList(document.getElementById('placesV2IdList')?.value || '');
+    const el = document.getElementById('placesV2IdCount');
+    if (el) el.textContent = `Розпізнано унікальних ID: ${ids.length}`;
+    return ids;
+  }
+
+  function waveLabel(wave) {
+    if (wave === 'A') return 'A — сантехнік, кондиціонери, стоматологія, телефони, компʼютери, вет, пекарня';
+    return wave;
+  }
+
+  async function loadWaveOptions() {
+    const select = document.getElementById('placesV2Wave');
+    if (!select) return;
+    const current = select.value || 'A';
+    try {
+      const data = await api('/api/admin/places-v2/waves', { method: 'GET' });
+      const waves = Array.isArray(data.waves) && data.waves.length ? data.waves : ['A'];
+      select.innerHTML = waves.map((wave) => `<option value="${esc(wave)}">${esc(waveLabel(wave))}</option>`).join('');
+      select.value = waves.includes(current) ? current : waves[0];
+    } catch (_) {
+      if (![...select.options].some((opt) => opt.value === current)) {
+        select.innerHTML = `<option value="A">${esc(waveLabel('A'))}</option>`;
+      }
+    }
+  }
+
+  function showPublishResult(data) {
+    const box = document.getElementById('placesV2PublishResult');
+    const count = document.getElementById('placesV2PublishCount');
+    const idsEl = document.getElementById('placesV2CreatedIds');
+    const ids = Array.isArray(data?.created_location_ids) ? data.created_location_ids : [];
+    if (count) count.textContent = `Створено локацій: ${data?.published || 0}. Пропущено: ${data?.skipped?.length || 0}.`;
+    if (idsEl) idsEl.value = JSON.stringify(ids);
+    if (box) box.style.display = 'block';
+  }
+
   async function loadPlacesV2() {
+    await loadWaveOptions();
     const wave = document.getElementById('placesV2Wave')?.value || 'A';
     const status = document.getElementById('placesV2Status')?.value || '';
     const list = document.getElementById('placesV2List');
@@ -88,14 +154,14 @@
     setMsg('');
     await loadWaveStats();
     try {
-      const query = new URLSearchParams({ wave });
+      const query = new URLSearchParams({ wave, limit: '500' });
       if (status) query.set('status', status);
       const data = await api('/api/admin/places-v2/candidates?' + query.toString(), { method: 'GET' });
       const rows = data.candidates || [];
       if (summary) {
         summary.textContent = rows.length
-          ? `${rows.length} у черзі. Зелені мітки на карті — нові, жовті — потрібне рішення.`
-          : 'Черга порожня. «Запустити хвилю A» заповнює її короткими кроками і нічого не публікує на карту.';
+          ? `${rows.length} у черзі хвилі ${wave}. Зелені мітки на карті — нові, жовті — потрібне рішення.`
+          : 'Черга порожня для цієї хвилі. Google-хвилю A як і раніше заповнює «Запустити хвилю A». Інші хвилі можна додати JSON-партією нижче.';
       }
       showOnMap(rows);
       if (!rows.length) {
@@ -114,6 +180,7 @@
             <div class="list-item-head">
               <div>
                 <div class="list-item-title">${esc(row.proposed_title || row.place_id)}</div>
+                <div class="list-item-meta">ID ${esc(row.id)} · ${esc(row.wave || '')}</div>
                 <div class="list-item-meta">${esc(row.proposed_address || '')}</div>
               </div>
               <span class="badge">${esc(row.status)}</span>
@@ -253,6 +320,11 @@
 
   async function loadWaveStats() {
     const wave = document.getElementById('placesV2Wave')?.value || 'A';
+    if (wave !== 'A') {
+      setProgress('');
+      showTextSearchError({});
+      return;
+    }
     try {
       const data = await api('/api/admin/places-v2/run?wave=' + encodeURIComponent(wave), { method: 'GET' });
       if (!data?.counts) return;
@@ -309,6 +381,110 @@
 
   document.getElementById('placesV2Reload')?.addEventListener('click', () => loadPlacesV2());
   document.getElementById('placesV2Status')?.addEventListener('change', () => loadPlacesV2());
+  document.getElementById('placesV2Wave')?.addEventListener('change', () => loadPlacesV2());
+  document.getElementById('placesV2IdList')?.addEventListener('input', () => refreshIdCount());
+  document.getElementById('placesV2ApproveIds')?.addEventListener('click', async () => {
+    const ids = refreshIdCount();
+    if (!ids.length) {
+      setMsg('Вставте список UUID кандидатів.', true);
+      return;
+    }
+    try {
+      const data = await api('/api/admin/places-v2/bulk-approve', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      setMsg(`Схвалено ${data.approved} із ${ids.length} ID`);
+      await loadPlacesV2();
+    } catch (err) {
+      setMsg(err.message, true);
+    }
+  });
+  document.getElementById('placesV2PublishIds')?.addEventListener('click', async () => {
+    const ids = refreshIdCount();
+    if (!ids.length) {
+      setMsg('Вставте список UUID кандидатів.', true);
+      return;
+    }
+    if (!window.confirm('Опублікувати схвалені рядки з цього списку ID на карту? Дублі, видалені й зайняті картки буде пропущено.')) return;
+    try {
+      const data = await api('/api/admin/places-v2/publish', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      });
+      showPublishResult(data);
+      setMsg(`Опубліковано ${data.published}. Пропущено ${data.skipped?.length || 0}.`);
+      await loadPlacesV2();
+    } catch (err) {
+      setMsg(err.message, true);
+    }
+  });
+  document.getElementById('placesV2CopyCreatedIds')?.addEventListener('click', async () => {
+    const text = document.getElementById('placesV2CreatedIds')?.value || '[]';
+    try {
+      await navigator.clipboard.writeText(text);
+      setMsg('Список created_location_ids скопійовано');
+    } catch (_) {
+      document.getElementById('placesV2CreatedIds')?.select();
+      setMsg('Скопіюйте список вручну з поля нижче');
+    }
+  });
+  document.getElementById('placesV2ImportFile')?.addEventListener('change', async (event) => {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const area = document.getElementById('placesV2ImportJson');
+      if (area) area.value = text;
+      try {
+        const parsed = JSON.parse(text);
+        const wave = !Array.isArray(parsed) && parsed?.wave ? String(parsed.wave) : '';
+        const waveInput = document.getElementById('placesV2ImportWave');
+        if (wave && waveInput && !waveInput.value) waveInput.value = wave;
+      } catch (_) {
+        /* the submit handler reports invalid JSON */
+      }
+    } catch (err) {
+      setMsg(err.message || 'Не вдалося прочитати файл', true);
+    }
+  });
+  document.getElementById('placesV2ImportBatch')?.addEventListener('click', async () => {
+    const wave = String(document.getElementById('placesV2ImportWave')?.value || '').trim();
+    const raw = String(document.getElementById('placesV2ImportJson')?.value || '').trim();
+    if (!wave) {
+      setMsg('Вкажіть назву хвилі для нової партії.', true);
+      return;
+    }
+    if (!raw) {
+      setMsg('Вставте JSON-масив кандидатів або оберіть файл.', true);
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (_) {
+      setMsg('JSON кандидатів некоректний.', true);
+      return;
+    }
+    const candidates = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.candidates) ? parsed.candidates : null;
+    if (!candidates) {
+      setMsg('Очікується JSON-масив кандидатів або обʼєкт із полем candidates.', true);
+      return;
+    }
+    try {
+      const data = await api('/api/admin/places-v2/import-batch', {
+        method: 'POST',
+        body: JSON.stringify({ wave, candidates }),
+      });
+      const invalid = data.invalid?.length || 0;
+      setMsg(`Хвиля ${data.wave}: записано ${data.upserted}, залишено без змін ${data.kept}, відхилено рядків ${invalid}. На карту нічого не опубліковано.`);
+      const select = document.getElementById('placesV2Wave');
+      if (select) select.value = data.wave;
+      await loadPlacesV2();
+    } catch (err) {
+      setMsg(err.message, true);
+    }
+  });
   document.getElementById('placesV2Bulk')?.addEventListener('click', async () => {
     const wave = document.getElementById('placesV2Wave')?.value || 'A';
     try {
@@ -370,6 +546,7 @@
         method: 'POST',
         body: JSON.stringify({ wave }),
       });
+      showPublishResult(data);
       setMsg(`Опубліковано ${data.published}. Пропущено ${data.skipped?.length || 0}.`);
       await loadPlacesV2();
     } catch (err) {
