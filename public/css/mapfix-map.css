@@ -1543,6 +1543,24 @@
             text-align: left;
         }
         .search-suggest[hidden] { display: none !important; }
+        .map-toast {
+            position: fixed;
+            z-index: 90;
+            left: 16px;
+            right: 16px;
+            top: calc(12px + env(safe-area-inset-top, 0px));
+            margin: 0 auto;
+            max-width: 420px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: #0f172a;
+            color: #fff;
+            font-size: 14px;
+            font-weight: 700;
+            line-height: 1.4;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+        }
+        .map-toast[hidden] { display: none; }
         .search-suggest-item {
             width: 100%;
             border: none;
@@ -3273,4 +3291,21 @@
                 white-space: nowrap;
             }
             #uxSearchHere[hidden] { display: none; }
+            #app-shell.search-suggest-open #map-container {
+                z-index: 36;
+            }
+            #app-shell.search-suggest-open .ux-dock,
+            #app-shell.search-suggest-open #uxSearchHere {
+                visibility: hidden;
+                pointer-events: none;
+            }
+            #app-shell.search-suggest-open .top-header {
+                z-index: 36;
+            }
+            #app-shell.search-suggest-open .search-suggest {
+                z-index: 36;
+                max-height: var(--search-suggest-max, 42dvh);
+                overflow-y: auto;
+                -webkit-overflow-scrolling: touch;
+            }
         }
