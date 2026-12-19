@@ -26,6 +26,26 @@ function isOsmCandidate(row) {
   return /^osm:/.test(String(row?.place_id || ''));
 }
 
+function isImportSourceStub(text) {
+  return /імпортовано з |знайдено на google|знайдено в openstreetmap|locator\.ua|opendatabot|google maps|google places/i.test(
+    String(text || '')
+  );
+}
+
+/** Public card text from the candidate itself. Import-source stubs are dropped. */
+function ownCandidateText(row) {
+  const text = String(row?.proposed_text || row?.text || row?.description || '').trim();
+  if (!text || isImportSourceStub(text)) return '';
+  return text;
+}
+
+function publishedCardText(row) {
+  if (isOsmCandidate(row)) {
+    return `Імпортовано з OpenStreetMap. © OpenStreetMap contributors${osmUrlForCandidate(row) ? `: ${osmUrlForCandidate(row)}` : ''}`;
+  }
+  return ownCandidateText(row);
+}
+
 /** https://www.openstreetmap.org/node/123 from place_id `osm:node/123` or raw_payload.osm. */
 function osmUrlForCandidate(row) {
   const fromPayload = row?.raw_payload?.osm;
@@ -57,9 +77,7 @@ function buildLocationFromCandidate(row, masterCatalog) {
     lng: Number(row.proposed_lng),
     cat,
     title: String(row.proposed_title || '').trim() || 'Заклад',
-    text: osm
-      ? `Імпортовано з OpenStreetMap. © OpenStreetMap contributors${osmUrlForCandidate(row) ? `: ${osmUrlForCandidate(row)}` : ''}`
-      : 'Імпортовано з Google Maps (Київ / Коцюбинське).',
+    text: publishedCardText(row),
     rating: Number(details.rating || textSnap.rating) || 0,
     reviewsCount: Number(details.userRatingCount || textSnap.reviewsCount) || reviews.length || 0,
     openStatus: 'open',
@@ -153,5 +171,7 @@ module.exports = {
   buildLocationFromCandidate,
   isOsmCandidate,
   osmUrlForCandidate,
+  ownCandidateText,
+  publishedCardText,
   selectPublishable,
 };

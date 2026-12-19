@@ -61,8 +61,38 @@ test('Google candidates keep the old shape', () => {
   );
   assert.equal(loc.importSource, 'places_v2');
   assert.equal(loc.googlePlaceId, 'ChIJabc');
-  assert.match(loc.text, /Google Maps/);
+  assert.equal(loc.text, '');
+  assert.doesNotMatch(loc.text, /Google Maps|Імпортовано|OpenStreetMap|locator|Opendatabot/i);
   assert.equal(loc.businessStatus, 'OPERATIONAL');
+});
+
+test('catalog and pilot candidates publish without an import-source signature', () => {
+  const prefixes = ['locator:ua/123', 'locator_w2:ua/456', 'odb:789', 'pilot:kyiv/1'];
+  for (const placeId of prefixes) {
+    const loc = buildLocationFromCandidate(
+      osmRow({
+        place_id: placeId,
+        raw_payload: { source: placeId.split(':')[0] },
+        verification: { description: 'Внутрішня нотатка імпорту' },
+      }),
+      catalog
+    );
+    assert.equal(loc.text, '', placeId);
+    assert.doesNotMatch(String(loc.text), /Імпортовано з Google Maps|Google Maps|locator\.ua|Opendatabot|OpenStreetMap|Імпортовано/i);
+  }
+});
+
+test('a candidate with its own description keeps that text and still drops source stubs', () => {
+  const kept = buildLocationFromCandidate(
+    osmRow({ place_id: 'locator:ua/9', proposed_text: 'Ремонт телефонів на Подолі.' }),
+    catalog
+  );
+  assert.equal(kept.text, 'Ремонт телефонів на Подолі.');
+  const stub = buildLocationFromCandidate(
+    osmRow({ place_id: 'odb:9', description: 'Імпортовано з Google Maps (Київ / Коцюбинське).' }),
+    catalog
+  );
+  assert.equal(stub.text, '');
 });
 
 test('approved OSM candidate is publishable without a Google id and is not published twice', () => {
