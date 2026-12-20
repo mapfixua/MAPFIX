@@ -290,6 +290,7 @@
                 kotsiubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
                 kotsyubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
                 kotsiubinske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347, zoom: 14, radiusKm: 3 },
+                vynohradar: { key: 'vynohradar', name: 'Виноградар', on: 'Виноградарі', lat: 50.509, lng: 30.424, zoom: 14, radiusKm: 2 },
             };
             // Keep in sync with AREA_RADIUS_KM / AREA_ADDRESS_RE in seo.js.
             // борщагівк/борщагівц is the locality (Борщагівка, на Борщагівці), not вул. Борщагівська.
@@ -298,8 +299,9 @@
                 borshchahivka: /борщагів(?:к|ц)/i,
                 akademmistechko: /академмістеч/i,
                 kotsiubynske: /коцюбин/i,
+                vynohradar: /виноградар/i,
             };
-            const AREA_KEYS = ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske'];
+            const AREA_KEYS = ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske', 'vynohradar'];
 
             const State = { 
                 category: null, 
@@ -5309,6 +5311,36 @@
                     title: 'Ремонт газових котлів і колонок{p} — газовий котел, колонка, плита | Mapfix',
                     description: 'Ремонт газових котлів і колонок{p}: газовий котел, колонка, плита. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
                 },
+                'legal/notary': {
+                    h1: 'Нотаріус{p}',
+                    title: 'Нотаріус{p} — довіреність, заповіт, спадщина, засвідчення | Mapfix',
+                    description: 'Нотаріус{p}: довіреність, заповіт, спадщина, засвідчення. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'legal/lawyer': {
+                    h1: 'Юрист і адвокат{p}',
+                    title: 'Юрист і адвокат{p} — консультація, договір, захист у справі | Mapfix',
+                    description: 'Юрист і адвокат{p}: консультація, договір, захист у справі. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'legal/accountant': {
+                    h1: 'Бухгалтер{p}',
+                    title: 'Бухгалтер{p} — ФОП, звітність, податки | Mapfix',
+                    description: 'Бухгалтер{p}: ФОП, звітність, податки. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'food/cakes': {
+                    h1: 'Торти на замовлення{p}',
+                    title: 'Торти на замовлення{p} — торт, бенто, весільний і дитячий торт | Mapfix',
+                    description: 'Торти на замовлення{p}: торт, бенто, весільний і дитячий торт. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'events/photo_video': {
+                    h1: 'Фотограф і відеограф{p}',
+                    title: 'Фотограф і відеограф{p} — фотосесія, весілля, відеозйомка | Mapfix',
+                    description: 'Фотограф і відеограф{p}: фотосесія, весілля, відеозйомка. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
+                'education/creative': {
+                    h1: 'Творчі заняття{p}',
+                    title: 'Творчі заняття{p} — малювання, музика, вокал, гітара | Mapfix',
+                    description: 'Творчі заняття{p}: малювання, музика, вокал, гітара. Дивіться майстрів на карті Mapfix, графік і телефон — дзвоніть напряму, без комісії.',
+                },
                 'beauty/depilation': {
                     h1: 'Депіляція та епіляція{p}',
                     title: 'Депіляція та епіляція{p} | Mapfix',
@@ -6818,6 +6850,7 @@
                 { key: 'akademmistechko', name: 'Академмістечко', kind: 'area' },
                 { key: 'sviatoshyn', name: 'Святошин', kind: 'area' },
                 { key: 'borshchahivka', name: 'Борщагівка', kind: 'area' },
+                { key: 'vynohradar', name: 'Виноградар', kind: 'area' },
             ];
 
             window.MapfixMap = {

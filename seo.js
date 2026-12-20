@@ -71,6 +71,10 @@ const KNOWN_CATS = [
   'medical',
   'food',
   'furniture',
+  'legal',
+  'it',
+  'events',
+  'moving',
 ];
 
 const SEO_AREAS = {
@@ -82,9 +86,10 @@ const SEO_AREAS = {
   kotsiubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347 },
   kotsyubynske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347 },
   kotsiubinske: { key: 'kotsiubynske', name: 'Коцюбинське', on: 'Коцюбинському', at: 'у Коцюбинському', lat: 50.4906, lng: 30.3347 },
+  vynohradar: { key: 'vynohradar', name: 'Виноградар', on: 'Виноградарі', genitive: 'Виноградаря', lat: 50.509, lng: 30.424 },
 };
 
-const SITEMAP_AREAS = ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske'];
+const SITEMAP_AREAS = ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske', 'vynohradar'];
 
 /** Radius around each SEO_AREAS centre. A card inside several radii is listed only on the nearest one. */
 const AREA_RADIUS_KM = {
@@ -92,6 +97,7 @@ const AREA_RADIUS_KM = {
   borshchahivka: 3.5,
   akademmistechko: 1.5,
   kotsiubynske: 3,
+  vynohradar: 2,
 };
 
 /**
@@ -104,6 +110,7 @@ const AREA_ADDRESS_RE = {
   borshchahivka: /борщагів(?:к|ц)/i,
   akademmistechko: /академмістеч/i,
   kotsiubynske: /коцюбин/i,
+  vynohradar: /виноградар/i,
 };
 
 const LISTING_PAGE_SIZE = 24;
@@ -165,7 +172,30 @@ const PRIORITY_SUBS = [
   { cat: 'repair', sub: 'computers' },
   { cat: 'beauty', sub: 'brows' },
   { cat: 'beauty', sub: 'depilation' },
+  { cat: 'legal', sub: 'notary' },
+  { cat: 'legal', sub: 'lawyer' },
+  { cat: 'legal', sub: 'accountant' },
+  { cat: 'food', sub: 'cakes' },
+  { cat: 'events', sub: 'photo_video' },
+  { cat: 'education', sub: 'creative' },
 ];
+
+/** Live cards still carry a few legacy subcategory keys. Canonical ASCII slug wins. */
+const SUB_KEY_ALIASES = {
+  'repair/ремонт_електроприладів': 'appliances',
+  'legal/accounting': 'accountant',
+  'events/photo': 'photo_video',
+};
+
+function canonicalSubKey(cat, sub) {
+  const key = `${cat || ''}/${sub || ''}`;
+  return SUB_KEY_ALIASES[key] || String(sub || '');
+}
+
+function subKeysMatch(cat, landingSub, locSubs) {
+  const wanted = canonicalSubKey(cat, landingSub);
+  return (Array.isArray(locSubs) ? locSubs : []).some((sub) => canonicalSubKey(cat, sub) === wanted);
+}
 
 /** A district listing needs at least this many cards to be indexed and listed in the sitemap. */
 const MIN_AREA_LISTING = 2;
@@ -186,7 +216,16 @@ const RETIRED_PATH_REDIRECTS = {
 
 function retiredPathRedirect(pathname) {
   const path = normalizePath(pathname);
-  return RETIRED_PATH_REDIRECTS[path] || '';
+  if (RETIRED_PATH_REDIRECTS[path]) return RETIRED_PATH_REDIRECTS[path];
+  const parts = splitPath(path);
+  if (parts[0] !== 'kyiv' && parts[0] !== 'kiev') return '';
+  const area = resolveAreaKey(parts[1]);
+  const cat = area ? parts[2] : parts[1];
+  const sub = area ? parts[3] : parts[2];
+  if (!cat || !sub) return '';
+  const canon = canonicalSubKey(cat, sub);
+  if (!canon || canon === sub) return '';
+  return canonicalPath({ area, cat, sub: canon });
 }
 
 function discreetSubKey(cat, sub) {
@@ -465,6 +504,13 @@ Object.assign(SUB_COPY, {
       `Депіляція та епіляція${p}: шугаринг, віск і лазер. Запишіться до майстра на карті Mapfix без комісії посередника.`,
     keywords: 'депіляція Київ, епіляція, шугаринг, лазерна епіляція',
   },
+  'legal/notary': simpleSubCopy('Нотаріус', 'довіреність, заповіт, спадщина, засвідчення', 'нотаріус, нотаріальна контора'),
+  'legal/lawyer': simpleSubCopy('Юрист і адвокат', 'консультація, договір, захист у справі', 'юрист, адвокат, юридична консультація'),
+  'legal/insurance': simpleSubCopy('Страховий агент', 'поліс, КАСКО, страхування майна', 'страховий агент, страховка'),
+  'legal/accountant': simpleSubCopy('Бухгалтер', 'ФОП, звітність, податки', 'бухгалтер, бухгалтерські послуги, ФОП'),
+  'food/cakes': simpleSubCopy('Торти на замовлення', 'торт, бенто, весільний і дитячий торт', 'торт на замовлення, торти'),
+  'events/photo_video': simpleSubCopy('Фотограф і відеограф', 'фотосесія, весілля, відеозйомка', 'фотограф, відеограф, фотосесія'),
+  'education/creative': simpleSubCopy('Творчі заняття', 'малювання, музика, вокал, гітара', 'творча студія, малювання, музична школа'),
 });
 
 /** Unique intro and FAQ. District pages stay local; a plain city category page reuses the same questions with «у Києві». */
@@ -686,12 +732,13 @@ function parseLanding({ pathname, query, catalog } = {}) {
 
 function canonicalPath({ loc, cat, area, sub } = {}) {
   if (loc) return `/p/${encodeURIComponent(loc)}`;
-  if (area && cat && sub) {
-    return `/kyiv/${encodeURIComponent(area)}/${encodeURIComponent(cat)}/${encodeURIComponent(sub)}`;
+  const canonSub = sub ? canonicalSubKey(cat, sub) : '';
+  if (area && cat && canonSub) {
+    return `/kyiv/${encodeURIComponent(area)}/${encodeURIComponent(cat)}/${encodeURIComponent(canonSub)}`;
   }
   if (area && cat) return `/kyiv/${encodeURIComponent(area)}/${encodeURIComponent(cat)}`;
   if (area) return `/kyiv/${encodeURIComponent(area)}`;
-  if (cat && sub) return `/kyiv/${encodeURIComponent(cat)}/${encodeURIComponent(sub)}`;
+  if (cat && canonSub) return `/kyiv/${encodeURIComponent(cat)}/${encodeURIComponent(canonSub)}`;
   if (cat) return `/kyiv/${encodeURIComponent(cat)}`;
   return '/';
 }
@@ -783,10 +830,33 @@ function seoForHome(areaKey) {
 function seoForCategory(catKey, catName, areaKey, subKey, subName) {
   const place = areaName(areaKey);
   const p = placeBit(areaKey);
-  const subCopy = subKey ? SUB_COPY[`${catKey}/${subKey}`] : null;
-  const copy = subCopy || CAT_COPY[catKey];
-  const name = stripHeadingDecor(subName || catName) || catKey || 'Послуги';
-  const url = canonicalUrl({ cat: catKey, area: areaKey || '', sub: subKey || '' });
+  const canonSub = subKey ? canonicalSubKey(catKey, subKey) : '';
+  const subCopy = canonSub ? SUB_COPY[`${catKey}/${canonSub}`] : null;
+  const name = stripHeadingDecor(subName || catName) || canonSub || catKey || 'Послуги';
+  const url = canonicalUrl({ cat: catKey, area: areaKey || '', sub: canonSub || '' });
+  // A subcategory must keep its own query. Falling back to the category copy made
+  // /legal, /legal/notary and /legal/lawyer share one title and one H1.
+  if (canonSub) {
+    if (subCopy) {
+      return {
+        h1: subCopy.h1(p),
+        title: subCopy.title(p),
+        description: subCopy.description(p),
+        keywords: `${subCopy.keywords}, ${place || 'Київ'}`,
+        url,
+        image: siteBaseUrl() + '/icon-512.png',
+      };
+    }
+    return {
+      h1: `${name}${p}`,
+      title: `${name}${p} — адреси й телефони | Mapfix`,
+      description: `${name}${p}: адреси, телефони й графік на карті Mapfix. Телефонуйте напряму, без комісії.`,
+      keywords: `${name}, ${place || 'Київ'}, Mapfix`,
+      url,
+      image: siteBaseUrl() + '/icon-512.png',
+    };
+  }
+  const copy = CAT_COPY[catKey];
   if (copy) {
     return {
       h1: copy.h1(p),
@@ -1424,19 +1494,21 @@ function withPriceHighlights(seo, landing, locs) {
 
 /** District service pages: the real number of cards, in the snippet. Phones and computers keep their price snippet. */
 function withListingFacts(seo, landing, locs) {
-  if (!landing.area || landing.loc || !landing.sub || (Number(landing.page) || 1) !== 1) return seo;
-  const copy = SUB_COPY[`${landing.cat}/${landing.sub}`];
-  if (!copy || !copy.task || !copy.name) return seo;
+  if (landing.loc || !landing.sub || (Number(landing.page) || 1) !== 1) return seo;
+  const canonSub = canonicalSubKey(landing.cat, landing.sub);
+  const copy = SUB_COPY[`${landing.cat}/${canonSub}`];
   const listing = buildListing(landing, locs);
   if (listing.noindex) return seo;
   const n = listing.filtered.length;
-  if (n < MIN_AREA_LISTING) return seo;
-  const place = `${n} ${placesWord(n)} на карті`;
+  if (n < 1) return seo;
+  if (landing.area && n < MIN_AREA_LISTING) return seo;
+  const place = `${n} ${placesWord(n)}`;
+  const task = copy && copy.task ? copy.task : 'адреси й телефони';
   return {
     ...seo,
-    title: `${seo.h1}: ${place} | Mapfix`,
+    title: `${seo.h1}: ${place} — адреси й телефони | Mapfix`,
     description: clipMeta(
-      `${seo.h1}: ${place} Mapfix — ${copy.task}. Контакти, адреси й графік на картках, без комісії.`,
+      `${seo.h1}: ${place} на карті Mapfix — ${task}. Контакти, адреси й графік на картках, без комісії.`,
       160
     ),
   };
@@ -1452,8 +1524,11 @@ function buildSeo(landing, data) {
     }
   }
   if (!seo && landing.cat && catalog[landing.cat]) {
-    const subName = landing.sub ? catalog[landing.cat]?.subcats?.[landing.sub]?.name : '';
-    seo = seoForCategory(landing.cat, catalog[landing.cat].name, landing.area, landing.sub, subName);
+    const canonSub = landing.sub ? canonicalSubKey(landing.cat, landing.sub) : '';
+    const subName = canonSub
+      ? catalog[landing.cat]?.subcats?.[canonSub]?.name || catalog[landing.cat]?.subcats?.[landing.sub]?.name
+      : '';
+    seo = seoForCategory(landing.cat, catalog[landing.cat].name, landing.area, canonSub, subName);
   }
   if (!seo) seo = seoForHome(landing.area);
   const seoLocs = Array.isArray(data?.mockLocations) ? data.mockLocations : [];
@@ -1858,13 +1933,7 @@ function crawlerHtml(seo, landing, data) {
   })
     .filter(Boolean)
     .join('');
-  const placeItems = listing.pageItems
-    .map((row) => {
-      const href = canonicalPath({ loc: row.id });
-      const addr = row.address ? ` — ${row.address}` : '';
-      return `<li><a href="${escapeHtmlAttr(href)}">${escapeHtml(row.title || 'Майстер')}</a>${escapeHtml(addr)}</li>`;
-    })
-    .join('');
+  const placeItems = listing.pageItems.map((row) => listingItemHtml(row, catalog)).join('');
   const where = placeBit(landing.area);
   const countLine = listing.filtered.length
     ? `<p>На карті зараз ${listing.filtered.length} ${placesWord(listing.filtered.length)}${landing.cat ? ' у цій категорії' : ''}${escapeHtml(where)}.</p>`
@@ -1898,8 +1967,75 @@ function crawlerHtml(seo, landing, data) {
   <ul>${areaLinks}</ul>
   ${placeItems ? `<h2>Майстри на карті</h2><ol>${placeItems}</ol>` : ''}
   ${pagesNav}
+  ${siblingLinksHtml(landing, data)}
   ${faq}
 </section>`;
+}
+
+function listingItemHtml(row, catalog) {
+  const href = canonicalPath({ loc: row.id });
+  const bits = [];
+  if (row.address) bits.push(escapeHtml(row.address));
+  const tel = phoneHref(row.phone);
+  if (tel && hasPublicPhone(row)) {
+    bits.push(`<a href="${escapeHtmlAttr(tel)}">${escapeHtml(String(row.phone).trim())}</a>`);
+  }
+  const rating = Number(row.rating);
+  const reviews = Number(row.reviewsCount) || 0;
+  if (Number.isFinite(rating) && rating > 0) {
+    const reviewBit = reviews > 0 ? `, ${reviews} ${reviewsWord(reviews)}` : '';
+    bits.push(`рейтинг ${rating.toFixed(1)}${reviewBit}`);
+  }
+  const snippet = clipMeta(publicCardText(row, catalog), 140);
+  const extra = bits.length ? ` — ${bits.join(' · ')}` : '';
+  const about = snippet ? `<span class="seo-card-snippet">${escapeHtml(snippet)}</span>` : '';
+  return `<li><a href="${escapeHtmlAttr(href)}">${escapeHtml(row.title || 'Майстер')}</a>${extra}${about}</li>`;
+}
+
+function reviewsWord(n) {
+  const abs = Math.abs(Number(n) || 0) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return 'відгуків';
+  if (last === 1) return 'відгук';
+  if (last >= 2 && last <= 4) return 'відгуки';
+  return 'відгуків';
+}
+
+function siblingLinksHtml(landing, data) {
+  if (!landing || landing.loc || (Number(landing.page) || 1) !== 1) return '';
+  const locs = visibleLocations(data?.mockLocations || []);
+  const catalog = data?.masterCatalog || {};
+  const blocks = [];
+  if (landing.cat && landing.sub) {
+    const siblings = Object.keys(catalog[landing.cat]?.subcats || {})
+      .map((sub) => canonicalSubKey(landing.cat, sub))
+      .filter((sub, index, list) => sub && sub !== canonicalSubKey(landing.cat, landing.sub) && list.indexOf(sub) === index)
+      .map((sub) => {
+        const target = { cat: landing.cat, sub, area: landing.area || '', page: 1 };
+        if (!isIndexableListing(target, locs)) return '';
+        const label = priorityServiceLabel(landing.cat, sub, landing.area || '', catalog);
+        return `<li><a href="${escapeHtmlAttr(canonicalPath(target))}">${escapeHtml(label)}</a></li>`;
+      })
+      .filter(Boolean)
+      .slice(0, 8);
+    if (siblings.length) blocks.push(`<h2>Схожі послуги${escapeHtml(placeBit(landing.area))}</h2><ul>${siblings.join('')}</ul>`);
+  }
+  if (landing.cat) {
+    const neighbors = SITEMAP_AREAS.filter((key) => key !== resolveAreaKey(landing.area))
+      .map((key) => {
+        const target = { cat: landing.cat, sub: landing.sub || '', area: key, page: 1 };
+        if (!isIndexableListing(target, locs)) return '';
+        const label = landing.sub
+          ? priorityServiceLabel(landing.cat, landing.sub, key, catalog)
+          : `${shortCategoryLabel(catalog, landing.cat)} ${areaAt(key)}`;
+        return `<li><a href="${escapeHtmlAttr(canonicalPath(target))}">${escapeHtml(label)}</a></li>`;
+      })
+      .filter(Boolean);
+    if (neighbors.length) {
+      blocks.push(`<h2>Ця послуга в інших районах</h2><ul>${neighbors.join('')}</ul>`);
+    }
+  }
+  return blocks.join('\n');
 }
 
 /**
@@ -1999,6 +2135,21 @@ function cityServiceLinks(landing, data) {
       }))
       .sort(byCount)
       .slice(0, 8);
+    const denseDistrict = [];
+    for (const row of PRIORITY_SUBS) {
+      if (!catalog[row.cat]?.subcats?.[row.sub]) continue;
+      for (const area of SITEMAP_AREAS) {
+        const target = { ...row, area };
+        if (!ok(target)) continue;
+        denseDistrict.push({
+          href: canonicalPath(target),
+          label: priorityServiceLabel(row.cat, row.sub, area, catalog),
+          count: count(target),
+        });
+      }
+    }
+    denseDistrict.sort(byCount);
+    popular.push(...denseDistrict.slice(0, 8));
     const areas = SITEMAP_AREAS.filter((area) => ok({ area, cat: '', sub: '' })).map((area) => ({
       href: canonicalPath({ area }),
       label: `Майстри ${areaAt(area)}`,
@@ -2008,7 +2159,19 @@ function cityServiceLinks(landing, data) {
   if (!landing.sub) {
     return {
       related: subsOf(landing.cat).sort(byCount),
-      extra: districts({ cat: landing.cat, sub: '' }, (area) => `${shortCategoryLabel(catalog, landing.cat)} ${areaAt(area)}`),
+      extra: districts({ cat: landing.cat, sub: '' }, (area) => `${shortCategoryLabel(catalog, landing.cat)} ${areaAt(area)}`).concat(
+        PRIORITY_SUBS.filter((row) => row.cat === landing.cat)
+          .flatMap((row) =>
+            SITEMAP_AREAS.filter((area) => ok({ ...row, area })).map((area) => ({
+              href: canonicalPath({ ...row, area }),
+              label: priorityServiceLabel(row.cat, row.sub, area, catalog),
+              count: count({ ...row, area }),
+            }))
+          )
+          .sort(byCount)
+          .slice(0, 6)
+          .map((row) => ({ href: row.href, label: row.label }))
+      ),
     };
   }
   return {
@@ -2857,10 +3020,7 @@ function locationMatchesListing(loc, landing) {
   if (!loc) return false;
   if (locationIsDiscreet(loc) && !listingAllowsDiscreet(landing)) return false;
   if (landing.cat && loc.cat !== landing.cat) return false;
-  if (landing.sub) {
-    const subs = Array.isArray(loc.subcats) ? loc.subcats : [];
-    if (!subs.includes(landing.sub)) return false;
-  }
+  if (landing.sub && !subKeysMatch(loc.cat || landing.cat, landing.sub, loc.subcats)) return false;
   if (landing.area && !locationInArea(loc, landing.area)) return false;
   return true;
 }
@@ -3486,13 +3646,7 @@ function sitemapXml({ categories = [], subcats = [], locations = [], areas = [],
     const list = sortByTitle(publicLocs.filter((loc) => locationMatchesListing(loc, landing)));
     const canonical = listingPath({ ...landing, page: 1 });
     pushUrl(canonical, 'weekly', priority, listingLastmod(list));
-    // Home is one canonical URL. /?page=2 and the rest are the same map, not extra pages.
-    if (canonical === '/') return;
-    const pages = Math.ceil(list.length / LISTING_PAGE_SIZE);
-    for (let page = 2; page <= pages; page += 1) {
-      const slice = list.slice((page - 1) * LISTING_PAGE_SIZE, page * LISTING_PAGE_SIZE);
-      pushUrl(listingPath({ ...landing, page }), 'weekly', '0.4', listingLastmod(slice));
-    }
+    // Pagination stays on the site for people. Sitemap lists only the canonical listing URL.
   }
 
   pushListing({ loc: '', cat: '', area: '', sub: '' }, '1.0');

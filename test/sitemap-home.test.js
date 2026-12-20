@@ -22,9 +22,7 @@ test('sitemap keeps the home canonical URL and drops /?page=N', () => {
     locations,
   });
   assert.match(xml, /<loc>https:\/\/www\.mapfix\.com\.ua\/<\/loc>/);
-  assert.equal(xml.includes('/?page='), false);
-  assert.equal(xml.includes('?page='), true);
-  assert.match(xml, /<loc>https:\/\/www\.mapfix\.com\.ua\/kyiv\/home\?page=2<\/loc>/);
+  assert.equal(xml.includes('?page='), false);
   assert.match(xml, /<loc>https:\/\/www\.mapfix\.com\.ua\/kyiv\/home<\/loc>/);
   assert.match(xml, /<loc>https:\/\/www\.mapfix\.com\.ua\/p\/loc-0<\/loc>/);
   assert.match(xml, /<loc>https:\/\/www\.mapfix\.com\.ua\/register\.html<\/loc>/);

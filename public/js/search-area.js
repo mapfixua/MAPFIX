@@ -96,6 +96,17 @@ const AREA_FORMS = [
       'kotsyubynskogo',
     ],
   },
+  {
+    key: 'vynohradar',
+    forms: [
+      'виноградар',
+      'виноградаря',
+      'виноградарі',
+      'виноградарем',
+      'vynohradar',
+      'vinogradar',
+    ],
+  },
 ];
 
 const MULTI_WORD = [
