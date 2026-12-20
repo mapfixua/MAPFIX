@@ -299,6 +299,53 @@ test('home gets a visible «Популярні запити» block whose FAQ ma
   assert.doesNotMatch(crawler, /Як знайти сантехніка в Києві/);
 });
 
+test('district hub title, breadcrumb, FAQ and Головне stay local and match JSON-LD', () => {
+  const hub = landing({ area: 'kotsiubynske' });
+  const built = seo.buildSeo(hub, DATA);
+  const n = seo.buildListing(hub, KOTS).filtered.length;
+  assert.equal(built.title, `Майстри та послуги у Коцюбинському: ${n} ${n === 1 ? 'місце' : n < 5 ? 'місця' : 'місць'} — адреси й телефони | Mapfix`);
+  assert.doesNotMatch(built.title, /2026|2027/);
+  const html = seo.visibleSeoHtml(built, hub, DATA);
+  assert.match(html, /id="seoAbout"/);
+  assert.match(html, /<h3>Головне<\/h3>/);
+  assert.match(html, /0% комісії, прямі телефони майстрів без посередників/);
+  assert.doesNotMatch(html, /Barb|Locator|Кабанчик|barb\.ua|locator\.ua/i);
+  const graph = seo.jsonLdGraph(built, hub, DATA);
+  const crumbs = graph['@graph'].find((node) => node['@type'] === 'BreadcrumbList');
+  assert.deepEqual(
+    crumbs.itemListElement.map((row) => row.name),
+    ['Головна', 'Київ', 'Коцюбинське']
+  );
+  const faq = graph['@graph'].find((node) => node['@type'] === 'FAQPage');
+  assert.ok(faq);
+  assert.doesNotMatch(JSON.stringify(faq), /сантехніка або майстра додому в Києві/);
+  for (const row of faq.mainEntity) {
+    assert.ok(html.includes(row.name), row.name);
+    assert.ok(html.includes(row.acceptedAnswer.text), row.acceptedAnswer.text);
+  }
+});
+
+test('metro aliases 301 to the existing district hub and stay out of the sitemap', () => {
+  const catalog = CATALOG;
+  const hub = seo.resolveSeoRequest({
+    pathname: '/kyiv/metro-akademmistechko',
+    query: {},
+    catalog,
+    locations: KOTS,
+  });
+  assert.equal(hub.redirect, '/kyiv/akademmistechko');
+  const nested = seo.resolveSeoRequest({
+    pathname: '/kyiv/metro-sviatoshyn/home/plumber',
+    query: {},
+    catalog,
+    locations: KOTS,
+  });
+  assert.equal(nested.redirect, '/kyiv/sviatoshyn/home/plumber');
+  assert.equal(seo.metroPathRedirect('/kyiv/metro-svyatoshyn'), '/kyiv/sviatoshyn');
+  const xml = seo.sitemapXml({ categories: CATEGORIES, locations: KOTS });
+  assert.equal(xml.includes('metro-'), false);
+});
+
 test('client hair copy mirrors the server', () => {
   const app = fs.readFileSync(path.join(__dirname, '../public/js/mapfix-app.js'), 'utf8');
   const server = seo.seoForCategory('beauty', 'Краса', '', 'hair', '').title;
