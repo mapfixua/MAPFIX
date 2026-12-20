@@ -64,7 +64,7 @@ test('Борщагівська street is not the Борщагівка locality',
   assert.equal(seo.AREA_RADIUS_KM.sviatoshyn, 2);
   assert.equal(seo.AREA_RADIUS_KM.akademmistechko, 1.5);
   assert.equal(seo.AREA_RADIUS_KM.kotsiubynske, 3);
-  assert.deepEqual(seo.SITEMAP_AREAS, ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske']);
+  assert.deepEqual(seo.SITEMAP_AREAS, ['sviatoshyn', 'borshchahivka', 'akademmistechko', 'kotsiubynske', 'vynohradar']);
 
   assert.equal(seo.locationInArea(PROFI, 'borshchahivka'), false);
   assert.equal(seo.primaryDistrict(PROFI), 'kyiv');

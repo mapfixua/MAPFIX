@@ -250,7 +250,7 @@ const landing = (o) => ({ loc: '', cat: '', area: '', sub: '', page: 1, ...o });
 
 test('district service snippet carries the real number of cards and the service wording', () => {
   const tyres = seo.buildSeo(landing({ cat: 'auto', sub: 'tyres', area: 'kotsiubynske' }), LAND_DATA);
-  assert.equal(tyres.title, 'Шиномонтаж у Коцюбинському: 2 місця на карті | Mapfix');
+  assert.equal(tyres.title, 'Шиномонтаж у Коцюбинському: 2 місця — адреси й телефони | Mapfix');
   assert.match(tyres.description, /2 місця на карті Mapfix — сезонна заміна, балансування/);
   assert.ok(tyres.description.length <= 160);
   const hair = seo.buildSeo(landing({ cat: 'beauty', sub: 'hair', area: 'kotsiubynske' }), LAND_DATA);
@@ -258,9 +258,9 @@ test('district service snippet carries the real number of cards and the service 
   // One card in the district: page is noindex, the snippet keeps the generic copy without a count.
   const lone = seo.buildSeo(landing({ cat: 'beauty', sub: 'cosmetology', area: 'kotsiubynske' }), LAND_DATA);
   assert.doesNotMatch(lone.title, /місц/);
-  // City page: no count in the snippet.
   const city = seo.buildSeo(landing({ cat: 'auto', sub: 'tyres' }), LAND_DATA);
-  assert.doesNotMatch(city.title, /місц/);
+  assert.match(city.title, /^Шиномонтаж у Києві: \d+ міс/);
+  assert.notEqual(city.title, tyres.title);
 });
 
 test('city service and category pages link to indexable pages only, with real counts', () => {
@@ -272,7 +272,7 @@ test('city service and category pages link to indexable pages only, with real co
   const links = [...html.matchAll(/href="(\/kyiv[^"]*)"/g)].map((m) => m[1]);
   for (const href of links) {
     const parts = href.split('/').filter(Boolean).slice(1);
-    const area = ['kotsiubynske', 'sviatoshyn', 'borshchahivka', 'akademmistechko'].includes(parts[0]) ? parts.shift() : '';
+    const area = ['kotsiubynske', 'sviatoshyn', 'borshchahivka', 'akademmistechko', 'vynohradar'].includes(parts[0]) ? parts.shift() : '';
     const l = { loc: '', cat: parts[0] || '', sub: parts[1] || '', area, page: 1 };
     assert.equal(seo.buildListing(l, LAND_LOCS).noindex, false, href);
   }
