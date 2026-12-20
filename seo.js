@@ -810,6 +810,24 @@ function shouldRedirectAlias(pathname, landing) {
   return path !== canon && Boolean(landing.loc || landing.cat || landing.area || landing.sub);
 }
 
+const METRO_AREA_ALIASES = {
+  'metro-akademmistechko': 'akademmistechko',
+  'metro-sviatoshyn': 'sviatoshyn',
+  'metro-svyatoshyn': 'sviatoshyn',
+};
+
+/** Metro URLs are aliases only. They 301 to the existing district hub and never become their own catalog. */
+function metroPathRedirect(pathname) {
+  const parts = splitPath(pathname);
+  if (parts[0] !== 'kyiv' && parts[0] !== 'kiev') return '';
+  const area = METRO_AREA_ALIASES[String(parts[1] || '').toLowerCase()];
+  if (!area) return '';
+  const rest = parts.slice(2);
+  if (rest.length > 2) return '';
+  if (rest.some((part) => !/^[a-z0-9_]+$/i.test(part))) return '';
+  return canonicalPath({ area, cat: rest[0] || '', sub: rest[1] || '' });
+}
+
 function seoForHome(areaKey) {
   const place = areaName(areaKey);
   const p = placeBit(areaKey);
@@ -1492,6 +1510,23 @@ function withPriceHighlights(seo, landing, locs) {
 }
 
 
+function withDistrictHubFacts(seo, landing, locs) {
+  if (landing.loc || landing.cat || !landing.area || (Number(landing.page) || 1) !== 1) return seo;
+  const areaKey = resolveAreaKey(landing.area);
+  if (!areaKey) return seo;
+  const listing = buildListing({ ...landing, area: areaKey, page: 1 }, locs);
+  const n = listing.filtered.length;
+  if (n < MIN_AREA_LISTING || listing.noindex) return seo;
+  return {
+    ...seo,
+    title: `Майстри та послуги ${areaAt(areaKey)}: ${n} ${placesWord(n)} — адреси й телефони | Mapfix`,
+    description: clipMeta(
+      `Майстри та послуги ${areaAt(areaKey)}: ${n} ${placesWord(n)}. Адреси й телефони на картках. 0% комісії, прямі телефони майстрів без посередників.`,
+      160
+    ),
+  };
+}
+
 /** District service pages: the real number of cards, in the snippet. Phones and computers keep their price snippet. */
 function withListingFacts(seo, landing, locs) {
   if (landing.loc || !landing.sub || (Number(landing.page) || 1) !== 1) return seo;
@@ -1532,6 +1567,7 @@ function buildSeo(landing, data) {
   }
   if (!seo) seo = seoForHome(landing.area);
   const seoLocs = Array.isArray(data?.mockLocations) ? data.mockLocations : [];
+  seo = withDistrictHubFacts(seo, landing, seoLocs);
   seo = withListingFacts(seo, landing, seoLocs);
   seo = withPriceHighlights(seo, landing, seoLocs);
   const page = Number(landing.page) || 1;
@@ -1882,14 +1918,38 @@ function jsonLdGraph(seo, landing, data) {
       });
     }
   } else {
-    graph.push({
-      '@type': 'FAQPage',
-      mainEntity: HOME_FAQ.map((row) => ({
-        '@type': 'Question',
-        name: row.q,
-        acceptedAnswer: { '@type': 'Answer', text: row.a },
-      })),
-    });
+    const areaKey = resolveAreaKey(landing.area);
+    if (areaKey && !landing.cat) {
+      const base = siteBaseUrl();
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Головна', item: `${base}/` },
+          { '@type': 'ListItem', position: 2, name: 'Київ', item: `${base}/` },
+          { '@type': 'ListItem', position: 3, name: areaName(areaKey), item: `${base}${canonicalPath({ area: areaKey })}` },
+        ],
+      });
+      const hub = districtHubContent(landing, data);
+      if (hub && (Number(landing.page) || 1) === 1) {
+        graph.push({
+          '@type': 'FAQPage',
+          mainEntity: hub.faq.map((row) => ({
+            '@type': 'Question',
+            name: row.q,
+            acceptedAnswer: { '@type': 'Answer', text: row.a },
+          })),
+        });
+      }
+    } else {
+      graph.push({
+        '@type': 'FAQPage',
+        mainEntity: HOME_FAQ.map((row) => ({
+          '@type': 'Question',
+          name: row.q,
+          acceptedAnswer: { '@type': 'Answer', text: row.a },
+        })),
+      });
+    }
     const listingLd = itemListForLanding(seo, landing, data?.mockLocations || []);
     if (listingLd) graph.push(listingLd);
   }
@@ -2216,6 +2276,75 @@ function homeAboutModel(data) {
   };
 }
 
+function listingPhones(list, limit) {
+  const phones = [];
+  for (const loc of list || []) {
+    if (!hasPublicPhone(loc)) continue;
+    const phone = String(loc.phone).trim();
+    if (!phones.includes(phone)) phones.push(phone);
+    if (phones.length >= limit) break;
+  }
+  return phones;
+}
+
+function geoSentences(seo, landing, data, listing) {
+  const n = listing.filtered.length;
+  if (!n) return [];
+  const catalog = data?.masterCatalog || {};
+  const areaKey = resolveAreaKey(landing.area);
+  const where = areaKey ? areaAt(areaKey) : 'у Києві';
+  const directions = [];
+  if (!landing.cat) {
+    const counts = new Map();
+    for (const loc of listing.filtered) {
+      if (!loc.cat) continue;
+      counts.set(loc.cat, (counts.get(loc.cat) || 0) + 1);
+    }
+    [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'uk'))
+      .slice(0, 3)
+      .forEach(([cat]) => directions.push(shortCategoryLabel(catalog, cat)));
+  }
+  const lead = landing.cat
+    ? `${seo.h1}: ${n} ${placesWord(n)}.`
+    : `Майстри та послуги ${where}: ${n} ${placesWord(n)}${directions.length ? `. Основні напрями: ${directions.join(', ')}` : ''}.`;
+  const phones = listingPhones(listing.filtered, 3);
+  const contact = phones.length
+    ? `Прямі телефони з карток: ${phones.join(', ')}.`
+    : 'Телефон і адреса є на картці кожного майстра.';
+  return [lead, contact, '0% комісії, прямі телефони майстрів без посередників.'];
+}
+
+function districtHubContent(landing, data) {
+  const areaKey = resolveAreaKey(landing?.area);
+  if (!areaKey || landing.cat || landing.loc) return null;
+  const listing = buildListing({ ...landing, area: areaKey, cat: '', sub: '', page: 1 }, data?.mockLocations || []);
+  if (!listing.filtered.length) return null;
+  const n = listing.filtered.length;
+  const where = areaAt(areaKey);
+  const phones = listingPhones(listing.filtered, 3);
+  const phoneAnswer = phones.length
+    ? `Наприклад: ${phones.join(', ')}. Відкрийте картку й телефонуйте майстру напряму.`
+    : 'Відкрийте картку майстра: телефон і адреса вказані там.';
+  return {
+    listing,
+    faq: [
+      {
+        q: `Скільки майстрів і послуг ${where}?`,
+        a: `На Mapfix ${where} зараз ${n} ${placesWord(n)}. Список нижче зібраний саме для цього району.`,
+      },
+      {
+        q: `Як зателефонувати майстру ${where}?`,
+        a: phoneAnswer,
+      },
+      {
+        q: `Чи бере Mapfix комісію ${where}?`,
+        a: 'Ні. 0% комісії, прямі телефони майстрів без посередників.',
+      },
+    ],
+  };
+}
+
 function seoAboutModel(seo, landing, data) {
   if (!landing || landing.loc || (Number(landing.page) || 1) !== 1) return null;
   if (!landing.cat && !landing.area) return homeAboutModel(data);
@@ -2237,6 +2366,7 @@ function seoAboutModel(seo, landing, data) {
     const area = SEO_AREAS[areaKey];
     title = `Про Mapfix ${areaAt(areaKey)}`;
     intro = `Майстри та послуги ${areaAt(areaKey)}: ${links.total} ${placesWord(links.total)} у радіусі близько ${AREA_RADIUS_KM[areaKey]} км від центру району ${area.name}. Адреси, телефони й графік є на картках. Ви домовляєтесь напряму, Mapfix не бере комісії.`;
+    faq = districtHubContent(landing, data)?.faq || [];
   } else if (!areaKey && landing.cat && landing.sub && listing.filtered.length) {
     const n = listing.filtered.length;
     title = `Коротко: ${seo.h1}`;
@@ -2289,6 +2419,7 @@ function seoAboutModel(seo, landing, data) {
     extra,
     relatedTitle,
     path: canonicalPath({ area: areaKey, cat: landing.cat || '', sub: landing.sub || '' }),
+    geo: geoSentences(seo, landing, data, listing),
   };
 }
 
@@ -2336,10 +2467,14 @@ function visibleSeoHtml(seo, landing, data) {
         .map((row) => `<a href="${escapeHtmlAttr(row.href)}">${escapeHtml(row.label)}</a>`)
         .join(' · ')}</p>`
     : '';
+  const geo = Array.isArray(model.geo) && model.geo.length
+    ? `<h3>Головне</h3>${model.geo.map((sentence) => `<p>${escapeHtml(sentence)}</p>`).join('')}`
+    : '';
   return `<section id="seoAbout" class="seo-about" data-path="${escapeHtmlAttr(model.path)}" aria-label="Про цю сторінку">
   ${note}
   <h2>${escapeHtml(model.title)}</h2>
   <p>${escapeHtml(model.intro)}</p>
+  ${geo}
   ${priceBlock}
   ${faq}
   ${links}
@@ -3455,6 +3590,8 @@ function resolveSeoRequest({ pathname, query, catalog, locations } = {}) {
   };
   const retired = retiredPathRedirect(path);
   if (retired) return { redirect: withKeep(retired) };
+  const metro = metroPathRedirect(path);
+  if (metro) return { redirect: withKeep(metro) };
 
   if (path === '/' || path === '/index.html') {
     if (pageInfo.invalid) return { notFound: true };
@@ -3761,6 +3898,7 @@ module.exports = {
   discreetServiceLabel,
   cardServiceLabel,
   retiredPathRedirect,
+  metroPathRedirect,
   RETIRED_PATH_REDIRECTS,
   hasAwkwardCardTitle,
   tidyCardTitle,

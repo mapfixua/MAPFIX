@@ -46,6 +46,7 @@ const {
   kotsyubynskeToKyivPath,
   renderNotFoundPage,
   resolveSeoRequest,
+  metroPathRedirect,
 } = require('./seo.js');
 const {
   supabaseClient,
@@ -1293,6 +1294,11 @@ async function serveMapPage(req, res) {
   if (req.path.length > 1 && req.path.endsWith('/')) {
     const qi = req.originalUrl.indexOf('?');
     return res.redirect(301, req.path.replace(/\/+$/, '') + (qi >= 0 ? req.originalUrl.slice(qi) : ''));
+  }
+  const metroTarget = metroPathRedirect(req.path);
+  if (metroTarget) {
+    const keep = keepTrackingQuery(req.query);
+    return res.redirect(301, metroTarget + (keep ? `?${keep}` : ''));
   }
   try {
     const data = await readPublicData();
