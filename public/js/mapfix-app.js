@@ -931,11 +931,13 @@
             function closeUserMenu() {
                 userMenu.classList.remove('show');
                 profileBtn.setAttribute('aria-expanded', 'false');
+                document.querySelector('.top-header')?.classList.remove('user-menu-open');
             }
 
             function openUserMenu() {
                 userMenu.classList.add('show');
                 profileBtn.setAttribute('aria-expanded', 'true');
+                document.querySelector('.top-header')?.classList.add('user-menu-open');
             }
 
             function pwaInstallMenuItemHtml() {

@@ -1473,6 +1473,10 @@
             position: absolute; top: 12px; left: 12px; right: 12px; z-index: 10;
             display: flex; flex-direction: column; gap: 10px; pointer-events: none;
         }
+        /* The dock sits at z-index 12, above the header stacking context (10).
+           Raising the menu alone cannot escape that context, so the open header
+           must rise above «Категорії», «Де шукати?», «Список» and «Шукати в цій області». */
+        .top-header.user-menu-open { z-index: 40; }
         .top-header-row {
             display: flex; gap: 8px; align-items: center; width: 100%;
         }
@@ -3301,6 +3305,9 @@
             }
             #app-shell.search-suggest-open .top-header {
                 z-index: 36;
+            }
+            #app-shell.search-suggest-open .top-header.user-menu-open {
+                z-index: 40;
             }
             #app-shell.search-suggest-open .search-suggest {
                 z-index: 36;
