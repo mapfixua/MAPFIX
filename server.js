@@ -568,6 +568,8 @@ const READ_DATA_CACHE_TTL_MS = Math.max(
 const {
   getPublicSnapshot,
   setPublicSnapshot,
+  getLastGoodSnapshot,
+  setLastGoodSnapshot,
   dropPublicSnapshot,
   getCardSnapshot,
   setCardSnapshot,
@@ -687,7 +689,35 @@ async function readPublicDataUncached() {
       ...remoteProfiles.profiles,
     };
   }
+  data.catalogFromSupabase = Boolean(remoteLocs.ok && remoteLocs.locations.length > 0);
   return data;
+}
+
+function publicCatalogPayload(data) {
+  if (!data || typeof data !== 'object') return data;
+  const copy = { ...data };
+  delete copy.catalogFromSupabase;
+  return copy;
+}
+
+async function rememberPublicCatalog(data) {
+  if (!data || !data.catalogFromSupabase) return;
+  const payload = publicCatalogPayload(data);
+  const ttl = Math.round(READ_DATA_CACHE_TTL_MS / 1000);
+  await setPublicSnapshot(payload, ttl);
+  await setLastGoodSnapshot(payload);
+}
+
+async function fallbackPublicCatalog() {
+  const lastGood = await getLastGoodSnapshot();
+  if (lastGood && Array.isArray(lastGood.mockLocations) && lastGood.mockLocations.length) {
+    return ensureDataShape(publicCatalogPayload(lastGood));
+  }
+  const shared = await getPublicSnapshot();
+  if (shared && Array.isArray(shared.mockLocations) && shared.catalogFromSupabase !== false && shared.mockLocations.length > 200) {
+    return ensureDataShape(publicCatalogPayload(shared));
+  }
+  return readFileCatalog();
 }
 
 async function readFileCatalog() {
@@ -705,29 +735,32 @@ async function readPublicData() {
     return publicDataCache.value;
   }
   if (!(await egressBudget.allowRead())) {
-    if (publicDataCache.value) return publicDataCache.value;
-    const shared = await getPublicSnapshot();
-    if (shared && Array.isArray(shared.mockLocations)) {
-      const data = ensureDataShape(shared);
-      publicDataCache = { at: Date.now(), value: data, inflight: null };
-      return data;
-    }
-    const fileData = await readFileCatalog();
-    publicDataCache = { at: Date.now(), value: fileData, inflight: null };
-    return fileData;
+    if (publicDataCache.value && publicDataCache.value.catalogFromSupabase) return publicDataCache.value;
+    const data = await fallbackPublicCatalog();
+    publicDataCache = { at: Date.now(), value: data, inflight: null };
+    return data;
   }
   if (publicDataCache.inflight) return publicDataCache.inflight;
 
   publicDataCache.inflight = (async () => {
     const shared = await getPublicSnapshot();
-    if (shared && Array.isArray(shared.mockLocations)) {
-      const data = ensureDataShape(shared);
+    // A failed Supabase read used to cache data.json here. That short copy has ~173
+    // public places and must not hide the live catalog after the budget resets.
+    if (shared && Array.isArray(shared.mockLocations) && shared.mockLocations.length > 200) {
+      const data = ensureDataShape(publicCatalogPayload(shared));
       publicDataCache = { at: Date.now(), value: data, inflight: null };
       return data;
     }
     const data = await readPublicDataUncached();
+    if (!data.catalogFromSupabase) {
+      const fallback = await fallbackPublicCatalog();
+      if (fallback && Array.isArray(fallback.mockLocations) && fallback.mockLocations.length > (data.mockLocations || []).length) {
+        publicDataCache = { at: Date.now(), value: fallback, inflight: null };
+        return fallback;
+      }
+    }
     publicDataCache = { at: Date.now(), value: data, inflight: null };
-    await setPublicSnapshot(data, Math.round(READ_DATA_CACHE_TTL_MS / 1000));
+    await rememberPublicCatalog(data);
     return data;
   })().catch((err) => {
     publicDataCache.inflight = null;
@@ -2182,15 +2215,16 @@ app.get('/api/data', async (req, res) => {
       }),
     ]);
     const catalogClicks = clicksRes.ok ? clicksRes.clicks || {} : {};
+    const publicData = publicCatalogPayload(data);
     // The map asks for the catalog only. Pins come from /api/map/cells.
     const pointsOff = String(req.query.points || '') === '0';
     const locations = pointsOff
       ? []
-      : publicLocations(data.mockLocations).map((loc) => {
+      : publicLocations(publicData.mockLocations).map((loc) => {
           const out = toPublicMapLocation(loc);
           // Render-time only. The sentence is built from the full card, including
           // hours, before those fields are dropped from the map payload.
-          if (isImportTemplateText(loc.text)) out.text = publicCardTextWithCredit(loc, data.masterCatalog);
+          if (isImportTemplateText(loc.text)) out.text = publicCardTextWithCredit(loc, publicData.masterCatalog);
           return out;
         });
     // Public endpoint: never expose account/profile phones. The map only needs
@@ -5620,8 +5654,8 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
 async function handleClaimTelegram(req, res) {
   try {
     const locationId = String(req.params.id || '').trim();
-    const data = await readData();
-    const loc = findLocation(data, locationId);
+    // One card, not a full select * of locations. Crawlers follow this link from every /p/ page.
+    const loc = await readLocationDetail(locationId);
     if (!loc || isLocationTrashed(loc)) {
       return res.status(404).json({ error: 'Локацію не знайдено' });
     }

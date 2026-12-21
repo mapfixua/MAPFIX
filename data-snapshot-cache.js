@@ -4,6 +4,7 @@
 // Local node and tests keep working when the package is absent.
 
 const PUBLIC_KEY = 'public-catalog-v1';
+const LAST_GOOD_KEY = 'public-catalog-last-good-v1';
 const TAG = 'mapfix-public';
 
 function cacheApi() {
@@ -36,6 +37,30 @@ async function setPublicSnapshot(value, ttlSec) {
       ttl: Math.max(60, Number(ttlSec) || 720),
       tags: [TAG],
       name: 'public-catalog',
+    });
+  } catch (_) {}
+}
+
+async function getLastGoodSnapshot() {
+  const api = cacheApi();
+  if (!api) return null;
+  try {
+    const value = await api.get(LAST_GOOD_KEY);
+    if (!value || !Array.isArray(value.mockLocations) || !value.mockLocations.length) return null;
+    return value;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function setLastGoodSnapshot(value) {
+  const api = cacheApi();
+  if (!api || !value || !Array.isArray(value.mockLocations) || !value.mockLocations.length) return;
+  try {
+    await api.set(LAST_GOOD_KEY, value, {
+      ttl: 7 * 24 * 60 * 60,
+      tags: [TAG],
+      name: 'public-catalog-last-good',
     });
   } catch (_) {}
 }
@@ -105,6 +130,8 @@ async function dropCardSnapshots() {
 module.exports = {
   getPublicSnapshot,
   setPublicSnapshot,
+  getLastGoodSnapshot,
+  setLastGoodSnapshot,
   getCardSnapshot,
   setCardSnapshot,
   dropPublicSnapshot,
