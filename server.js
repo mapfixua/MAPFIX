@@ -703,8 +703,7 @@ function publicCatalogPayload(data) {
 async function rememberPublicCatalog(data) {
   if (!data || !data.catalogFromSupabase) return;
   const payload = publicCatalogPayload(data);
-  const ttl = Math.round(READ_DATA_CACHE_TTL_MS / 1000);
-  await setPublicSnapshot(payload, ttl);
+  await setPublicSnapshot(payload, 3600);
   await setLastGoodSnapshot(payload);
 }
 
@@ -5654,8 +5653,11 @@ app.post('/api/locations/:id/claim-self', requireAuth, async (req, res) => {
 async function handleClaimTelegram(req, res) {
   try {
     const locationId = String(req.params.id || '').trim();
-    // One card, not a full select * of locations. Crawlers follow this link from every /p/ page.
-    const loc = await readLocationDetail(locationId);
+    // Claim only needs id, provider and trash flags already on the public catalog.
+    // Do not fetch the full card or write card:<id> when a crawler follows this link.
+    const catalog = await readPublicData();
+    let loc = (catalog.mockLocations || []).find((row) => row && String(row.id) === locationId) || null;
+    if (!loc) loc = await readLocationDetail(locationId);
     if (!loc || isLocationTrashed(loc)) {
       return res.status(404).json({ error: 'Локацію не знайдено' });
     }
