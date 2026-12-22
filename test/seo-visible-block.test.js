@@ -194,10 +194,98 @@ test('repair pages in Kotsiubynske: title and description carry the lowest numer
   assert.ok(phones.description.length <= 160);
   const computers = seo.buildSeo({ loc: '', cat: 'repair', area: 'kotsiubynske', sub: 'computers', page: 1 }, REPAIR_DATA);
   assert.match(computers.title, /від 250 грн/);
-  // Appliance prices on the card are for small appliances only: the snippet must not promise a washing-machine price.
+  // Appliance prices on the card are for small appliances only: quote the real small-appliance price, never a washing-machine price.
   const appliances = seo.buildSeo({ loc: '', cat: 'repair', area: 'kotsiubynske', sub: 'appliances', page: 1 }, REPAIR_DATA);
-  assert.doesNotMatch(appliances.title, /\d+ грн/);
-  assert.doesNotMatch(appliances.description, /\d+ грн/);
+  assert.match(appliances.title, /від 500 грн/);
+  assert.match(appliances.description, /від 500 грн/);
+  assert.match(appliances.description, /дрібної побутової техніки 500 грн/);
+  assert.doesNotMatch(appliances.description, /пральн|дисплей|екран/i);
+  assert.ok(appliances.description.length <= 160);
+});
+
+test('beauty district service snippets include only relevant card prices', () => {
+  const catalog = {
+    beauty: {
+      name: 'Краса',
+      subcats: {
+        nails: { name: 'Манікюр' },
+        hair: { name: 'Перукар' },
+        barber: { name: 'Барбершоп' },
+        brows: { name: 'Брови' },
+        massage: { name: 'Масаж' },
+      },
+    },
+  };
+  const locs = [
+    {
+      id: 'b1',
+      title: 'Студія Нігтів 1',
+      cat: 'beauty',
+      subcats: ['nails', 'brows'],
+      lat: 50.4906,
+      lng: 30.3347,
+      address: 'Коцюбинське',
+      prices: { 'Манікюр з покриттям': '450 грн', 'Заміна дисплея': '100 грн', 'Брови': '300 грн' },
+    },
+    {
+      id: 'b2',
+      title: 'Студія Нігтів 2',
+      cat: 'beauty',
+      subcats: ['nails'],
+      lat: 50.491,
+      lng: 30.335,
+      address: 'Коцюбинське',
+      prices: { 'Педикюр': '600 грн' },
+    },
+    {
+      id: 'b3',
+      title: 'Салон Манікюр Київ',
+      cat: 'beauty',
+      subcats: ['nails', 'brows'],
+      lat: 50.45,
+      lng: 30.52,
+      address: 'Київ',
+      prices: { 'Манікюр': '500 грн' },
+    },
+    {
+      id: 'm1',
+      title: 'Масаж 1',
+      cat: 'beauty',
+      subcats: ['massage'],
+      lat: 50.4906,
+      lng: 30.3347,
+      address: 'Коцюбинське',
+      prices: { 'Класичний масаж': '700 грн', 'Ремонт Windows': '150 грн' },
+    },
+    {
+      id: 'm2',
+      title: 'Масаж 2',
+      cat: 'beauty',
+      subcats: ['massage'],
+      lat: 50.491,
+      lng: 30.335,
+      address: 'Коцюбинське',
+    },
+    {
+      id: 'm3',
+      title: 'Масаж Київ',
+      cat: 'beauty',
+      subcats: ['massage'],
+      lat: 50.45,
+      lng: 30.52,
+      address: 'Київ',
+    },
+  ];
+  const data = { masterCatalog: catalog, mockLocations: locs };
+  const nails = seo.buildSeo({ loc: '', cat: 'beauty', area: 'kotsiubynske', sub: 'nails', page: 1 }, data);
+  assert.match(nails.title, /від 450 грн/);
+  assert.match(nails.description, /манікюр/i);
+  assert.doesNotMatch(nails.description, /дисплей|100 грн|300 грн/i);
+  assert.ok(nails.description.length <= 160);
+  const massage = seo.buildSeo({ loc: '', cat: 'beauty', area: 'kotsiubynske', sub: 'massage', page: 1 }, data);
+  assert.match(massage.title, /від 700 грн/);
+  assert.match(massage.description, /класичний масаж 700 грн/i);
+  assert.doesNotMatch(massage.description, /Windows|150 грн/i);
 });
 
 test('repair pages show the cards with their own prices, text prices as written', () => {

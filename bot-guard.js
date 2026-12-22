@@ -23,6 +23,7 @@ const ALLOWED = [
   /linkedinbot/i,
   /slackbot/i,
   /whatsapp/i,
+  /viber/i,
   /discordbot/i,
   /pinterest(?:bot)?/i,
   /redditbot/i,

@@ -220,3 +220,41 @@ test('the map app keeps the nearby block and hides the discreet sub from ordinar
   assert.match(css, /#app-shell\.poster-anchored #sidebar-detail-view\.show\.mode-dive #detailClaimDock:not\(\[hidden\]\)/);
   assert.match(css, /#detailClaimDock,[\s\S]*display:\s*none/);
 });
+
+test('schemaBusinessType maps legal, massage and multi-subcategory cards accurately', () => {
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['notary'] }), 'Notary');
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['lawyer'] }), 'Attorney');
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['accountant'] }), 'AccountingService');
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['accounting'] }), 'AccountingService');
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['insurance'] }), 'LegalService');
+  assert.equal(seo.schemaBusinessType({ cat: 'legal', subcats: ['notary', 'lawyer'] }), 'LegalService');
+  assert.equal(seo.schemaBusinessType({ cat: 'beauty', subcats: ['massage'] }), 'HealthAndBeautyBusiness');
+  assert.equal(seo.schemaBusinessType({ cat: 'beauty', subcats: ['hair', 'barber'] }), 'HairSalon');
+  assert.equal(seo.schemaBusinessType({ cat: 'beauty', subcats: ['nails', 'brows'] }), 'NailSalon');
+  assert.equal(seo.schemaBusinessType({ cat: 'beauty', subcats: ['nails', 'hair'] }), 'BeautySalon');
+});
+
+test('card seo image uses real business photo with icon-512 fallback', () => {
+  const withPhoto = {
+    ...plumber,
+    photos: [{ url: 'https://cdn.example.com/shop-photo.jpg' }],
+  };
+  const seoWithPhoto = seo.buildSeo({ loc: withPhoto.id }, dataWith([withPhoto]));
+  assert.equal(seoWithPhoto.image, 'https://cdn.example.com/shop-photo.jpg');
+  const htmlWithPhoto = seo.injectSeoIntoHtml(
+    '<html><head><meta property="og:image" content="https://www.mapfix.com.ua/icon-512.png"><meta name="twitter:image" content="https://www.mapfix.com.ua/icon-512.png"></head><body></body></html>',
+    seoWithPhoto
+  );
+  assert.match(htmlWithPhoto, /property="og:image" content="https:\/\/cdn\.example\.com\/shop-photo\.jpg"/);
+  assert.match(htmlWithPhoto, /name="twitter:image" content="https:\/\/cdn\.example\.com\/shop-photo\.jpg"/);
+
+  const withoutPhoto = {
+    ...plumber,
+    photos: [{ url: 'https://www.mapfix.com.ua/icon-512.png' }],
+  };
+  const seoFallback = seo.buildSeo({ loc: withoutPhoto.id }, dataWith([withoutPhoto]));
+  assert.match(seoFallback.image, /\/icon-512\.png$/);
+
+  const catFallback = seo.seoForCategory('custom_cat', 'Категорія', '', '', '');
+  assert.match(catFallback.image, /\/icon-512\.png$/);
+});

@@ -93,6 +93,11 @@ test('home, map, card, search, claim and analytics notrack', async () => {
   assert.equal(page.status, 200, page.text.slice(0, 180));
   assert.match(page.headers['content-type'] || '', /text\/html/);
 
+  const sitemap = await request('GET', '/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.match(String(sitemap.headers['cache-control'] || ''), /s-maxage=1800/);
+  assert.match(String(sitemap.headers['cache-control'] || ''), /stale-while-revalidate=86400/);
+
   const search = await request('POST', '/api/search-ai', { body: { text: 'манікюр' } });
   assert.equal(search.status, 200, search.text.slice(0, 240));
   const parsed = JSON.parse(search.text);
