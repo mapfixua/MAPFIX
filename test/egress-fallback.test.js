@@ -9,6 +9,7 @@ test('claim-telegram reads one card and a failed catalog read does not cache dat
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const claim = server.slice(server.indexOf('async function handleClaimTelegram'));
   const claimBody = claim.slice(0, claim.indexOf('app.get(\'/api/locations/:id/claim-telegram\''));
+  assert.match(claimBody, /readPublicData\(\)/);
   assert.match(claimBody, /readLocationDetail\(locationId\)/);
   assert.doesNotMatch(claimBody, /readData\(/);
   assert.match(server, /setLastGoodSnapshot/);

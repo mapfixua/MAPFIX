@@ -7,7 +7,7 @@
 const { getNamed, setNamed } = require('./data-snapshot-cache.js');
 
 const DEFAULT_LIMIT = 500 * 1024 * 1024;
-const FLUSH_MS = 2000;
+const FLUSH_MS = 60000;
 
 let state = { day: '', bytes: 0, warned: false, at: 0 };
 let flushTimer = null;
@@ -122,4 +122,5 @@ module.exports = {
   kyivDay,
   limitBytes,
   resetForTests,
+  FLUSH_MS,
 };

@@ -3,9 +3,48 @@
 // Shared catalog copy across Vercel instances in one region.
 // Local node and tests keep working when the package is absent.
 
+const zlib = require('zlib');
+
 const PUBLIC_KEY = 'public-catalog-v1';
 const LAST_GOOD_KEY = 'public-catalog-last-good-v1';
 const TAG = 'mapfix-public';
+const PUBLIC_TTL_SEC = 3600;
+const LAST_GOOD_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000;
+
+let lastGoodWriteAt = 0;
+
+function packSnapshot(value, savedAt) {
+  const packed = {
+    __gz: 1,
+    b64: zlib.gzipSync(Buffer.from(JSON.stringify(value))).toString('base64'),
+  };
+  if (savedAt) packed.savedAt = savedAt;
+  return packed;
+}
+
+function unpackSnapshot(value) {
+  if (!value || typeof value !== 'object') return null;
+  if (value.__gz && typeof value.b64 === 'string') {
+    try {
+      const json = zlib.gunzipSync(Buffer.from(value.b64, 'base64')).toString('utf8');
+      const parsed = JSON.parse(json);
+      if (parsed && typeof parsed === 'object') {
+        if (value.savedAt) parsed.savedAt = value.savedAt;
+        return parsed;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+  return value;
+}
+
+function shouldWriteLastGood(savedAt, now = Date.now()) {
+  const stamp = Number(savedAt) || 0;
+  if (!stamp) return true;
+  return now - stamp >= LAST_GOOD_MIN_INTERVAL_MS;
+}
 
 function cacheApi() {
   try {
@@ -21,7 +60,7 @@ async function getPublicSnapshot() {
   const api = cacheApi();
   if (!api) return null;
   try {
-    const value = await api.get(PUBLIC_KEY);
+    const value = unpackSnapshot(await api.get(PUBLIC_KEY));
     if (!value || !Array.isArray(value.mockLocations)) return null;
     return value;
   } catch (_) {
@@ -33,8 +72,8 @@ async function setPublicSnapshot(value, ttlSec) {
   const api = cacheApi();
   if (!api || !value) return;
   try {
-    await api.set(PUBLIC_KEY, value, {
-      ttl: Math.max(60, Number(ttlSec) || 720),
+    await api.set(PUBLIC_KEY, packSnapshot(value), {
+      ttl: Math.max(60, Number(ttlSec) || PUBLIC_TTL_SEC),
       tags: [TAG],
       name: 'public-catalog',
     });
@@ -45,7 +84,7 @@ async function getLastGoodSnapshot() {
   const api = cacheApi();
   if (!api) return null;
   try {
-    const value = await api.get(LAST_GOOD_KEY);
+    const value = unpackSnapshot(await api.get(LAST_GOOD_KEY));
     if (!value || !Array.isArray(value.mockLocations) || !value.mockLocations.length) return null;
     return value;
   } catch (_) {
@@ -55,14 +94,25 @@ async function getLastGoodSnapshot() {
 
 async function setLastGoodSnapshot(value) {
   const api = cacheApi();
-  if (!api || !value || !Array.isArray(value.mockLocations) || !value.mockLocations.length) return;
+  if (!api || !value || !Array.isArray(value.mockLocations) || !value.mockLocations.length) return false;
+  const now = Date.now();
+  if (!shouldWriteLastGood(lastGoodWriteAt, now) && lastGoodWriteAt) return false;
   try {
-    await api.set(LAST_GOOD_KEY, value, {
+    const existing = unpackSnapshot(await api.get(LAST_GOOD_KEY));
+    if (existing && !shouldWriteLastGood(existing.savedAt, now)) {
+      lastGoodWriteAt = Number(existing.savedAt) || now;
+      return false;
+    }
+    await api.set(LAST_GOOD_KEY, packSnapshot(value, now), {
       ttl: 7 * 24 * 60 * 60,
       tags: [TAG],
       name: 'public-catalog-last-good',
     });
-  } catch (_) {}
+    lastGoodWriteAt = now;
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function getCardSnapshot(id) {
@@ -138,4 +188,9 @@ module.exports = {
   dropCardSnapshots,
   getNamed,
   setNamed,
+  packSnapshot,
+  unpackSnapshot,
+  shouldWriteLastGood,
+  PUBLIC_TTL_SEC,
+  LAST_GOOD_MIN_INTERVAL_MS,
 };
