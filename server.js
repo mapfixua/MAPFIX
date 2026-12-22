@@ -1299,6 +1299,15 @@ function sendHtmlNotFound(res) {
 const SEO_PAGE_CACHE = 'public, s-maxage=720, stale-while-revalidate=86400, max-age=0';
 const PUBLIC_JSON_CACHE = 'public, s-maxage=720, stale-while-revalidate=86400, max-age=0';
 
+let indexHtmlCache = null;
+async function readIndexHtmlTemplate() {
+  const shouldCache = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+  if (shouldCache && indexHtmlCache) return indexHtmlCache;
+  const html = await fsPromises.readFile(path.resolve(PUBLIC_DIR, 'index.html'), 'utf8');
+  if (shouldCache) indexHtmlCache = html;
+  return html;
+}
+
 function sendPublicPage(res, filename) {
   const filePath = path.resolve(PUBLIC_DIR, filename);
   res.set('Cache-Control', 'no-store');
@@ -1359,8 +1368,7 @@ async function serveMapPage(req, res) {
       }
     }
     const seo = buildSeo(landing, seoData);
-    const filePath = path.resolve(PUBLIC_DIR, 'index.html');
-    let html = await fsPromises.readFile(filePath, 'utf8');
+    let html = await readIndexHtmlTemplate();
     html = injectSeoIntoHtml(html, seo, {
       jsonLd: jsonLdGraph(seo, landing, seoData),
       bootScript: landingBootScript(landing),
@@ -1476,7 +1484,7 @@ app.get('/sitemap.xml', async (_req, res) => {
         createdAt: loc.createdAt,
         lastmod: String(loc.updatedAt || loc.claimedAt || loc.createdAt || '').slice(0, 10),
       }));
-    res.set('Cache-Control', 'public, max-age=1800');
+    res.set('Cache-Control', 'public, max-age=1800, s-maxage=1800, stale-while-revalidate=86400');
     res.type('application/xml').send(sitemapXml({ categories, subcats, locations }));
   } catch (err) {
     console.error('[GET /sitemap.xml]', err);

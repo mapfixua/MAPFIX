@@ -517,7 +517,6 @@ Object.assign(SUB_COPY, {
 function areaServiceContent(seo, landing, listing) {
   if (!landing.cat) return null;
   const cityOnly = !landing.area;
-  if (cityOnly && landing.sub) return null;
   const area = cityOnly ? null : SEO_AREAS[resolveAreaKey(landing.area)];
   if (!cityOnly && !area) return null;
   const name = seo.h1.replace(placeBit(cityOnly ? '' : landing.area), '').trim() || seo.h1;
@@ -1393,7 +1392,7 @@ function seoForLocation(loc, catName, catalog) {
       : clipMeta(publicCardText(loc, catalog), 160),
     keywords: `${clipMeta(rawTitle, 40)}, ${cat}, майстер додому, Київ, Mapfix`,
     url,
-    image: siteBaseUrl() + '/icon-512.png',
+    image: businessPhotoUrl(loc) || siteBaseUrl() + '/icon-512.png',
   };
 }
 
@@ -1484,18 +1483,36 @@ function formatUah(value) {
 }
 
 /** Subpages whose price hint is safe to show in the snippet: the card prices are about that very service. */
-const PRICE_SNIPPET_SUBS = new Set(['repair/phones', 'repair/computers']);
+const PRICE_SNIPPET_SUBS = new Set([
+  'repair/phones',
+  'repair/computers',
+  'repair/appliances',
+  'beauty/nails',
+  'beauty/barber',
+  'beauty/hair',
+  'beauty/brows',
+  'beauty/massage',
+]);
 
-/** Title and description of a district repair page that carries real prices from cards. */
+/** Title and description of a district service page that carries real prices from cards. */
 function withPriceHighlights(seo, landing, locs) {
   if (!landing.area || landing.loc || !landing.sub || (Number(landing.page) || 1) !== 1) return seo;
-  if (!PRICE_SNIPPET_SUBS.has(`${landing.cat}/${landing.sub}`)) return seo;
+  const canonSub = canonicalSubKey(landing.cat, landing.sub);
+  if (!PRICE_SNIPPET_SUBS.has(`${landing.cat}/${canonSub}`)) return seo;
   const listing = buildListing(landing, locs);
   const prices = pagePriceHighlights(landing, listing);
   if (!prices || !prices.from) return seo;
-  const sample = prices.cards[0].rows
+  const seenServices = new Set();
+  const sample = prices.cards
+    .flatMap((card) => card.rows)
     .filter((row) => priceValueUah(row.price) > 0)
     .sort((a, b) => priceValueUah(a.price) - priceValueUah(b.price))
+    .filter((row) => {
+      const key = row.name.split(/\s*\/\s*/)[0].trim().toLowerCase();
+      if (!key || seenServices.has(key)) return false;
+      seenServices.add(key);
+      return true;
+    })
     .slice(0, 2)
     .map((row) => `${lowerFirstUk(row.name.split(/\s*\/\s*/)[0])} ${row.price}`)
     .join(', ');
@@ -1691,11 +1708,16 @@ const SCHEMA_TYPE_BY_SUB = {
   'beauty/hair': 'HairSalon',
   'beauty/barber': 'HairSalon',
   'beauty/nails': 'NailSalon',
+  'beauty/massage': 'HealthAndBeautyBusiness',
   'auto/tyres': 'AutoRepair',
   'auto/wash': 'AutoWash',
   'pets/vet': 'VeterinaryCare',
   'medical/dentistry': 'Dentist',
   'sport/fitness': 'ExerciseGym',
+  'legal/notary': 'Notary',
+  'legal/lawyer': 'Attorney',
+  'legal/accountant': 'AccountingService',
+  'legal/accounting': 'AccountingService',
 };
 const SCHEMA_TYPE_BY_CAT = {
   auto: 'AutoRepair',
@@ -1703,16 +1725,20 @@ const SCHEMA_TYPE_BY_CAT = {
   home: 'HomeAndConstructionBusiness',
   furniture: 'HomeAndConstructionBusiness',
   medical: 'MedicalBusiness',
+  legal: 'LegalService',
   food: 'FoodEstablishment',
   sport: 'SportsActivityLocation',
 };
 
 function schemaBusinessType(loc) {
   const subs = Array.isArray(loc?.subcats) ? loc.subcats : [];
-  if (subs.length === 1) {
-    const hit = SCHEMA_TYPE_BY_SUB[`${loc.cat}/${subs[0]}`];
-    if (hit) return hit;
+  const matched = new Set();
+  for (const rawSub of subs) {
+    const canonSub = canonicalSubKey(loc?.cat, rawSub);
+    const hit = SCHEMA_TYPE_BY_SUB[`${loc?.cat}/${canonSub}`] || SCHEMA_TYPE_BY_SUB[`${loc?.cat}/${rawSub}`];
+    if (hit) matched.add(hit);
   }
+  if (matched.size === 1) return [...matched][0];
   return SCHEMA_TYPE_BY_CAT[loc?.cat] || 'LocalBusiness';
 }
 

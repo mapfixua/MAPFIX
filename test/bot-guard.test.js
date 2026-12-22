@@ -18,14 +18,20 @@ test('people and link previews are not treated as scrapers', () => {
   assert.equal(isUnknownScraper('TelegramBot (like TwitterBot)'), false);
   assert.equal(isUnknownScraper('facebookexternalhit/1.1'), false);
   assert.equal(isUnknownScraper('Twitterbot/1.0'), false);
+  assert.equal(isUnknownScraper('Viber'), false);
+  assert.equal(isUnknownScraper('Mozilla/5.0 (compatible; Viber/21.0)'), false);
 });
 
-test('empty and unknown scrapers are limited', () => {
+test('empty, AI bots and unknown scrapers are limited', () => {
   assert.equal(isUnknownScraper(''), true);
   assert.equal(isUnknownScraper('curl/8.5.0'), true);
   assert.equal(isUnknownScraper('python-requests/2.31'), true);
   assert.equal(isUnknownScraper('Mozilla/5.0 (compatible; Bytespider; https://example.com)'), true);
   assert.equal(isUnknownScraper('SemrushBot/7'), true);
+  assert.equal(isUnknownScraper('GPTBot/1.0'), true);
+  assert.equal(isUnknownScraper('OAI-SearchBot/1.0'), true);
+  assert.equal(isUnknownScraper('PerplexityBot/1.0'), true);
+  assert.equal(isUnknownScraper('ClaudeBot/1.0'), true);
 });
 
 test('only the public map and its data are watched', () => {

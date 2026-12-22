@@ -163,8 +163,19 @@ test('plain category pages reuse the FAQ builder in JSON-LD and crawler HTML', (
   assert.equal(page2['@graph'].some((node) => node['@type'] === 'FAQPage'), false);
 
   const subLanding = { loc: '', cat: 'home', area: '', sub: 'plumber', page: 1 };
-  const subGraph = seo.jsonLdGraph(seo.buildSeo(subLanding, data), subLanding, data);
-  assert.equal(subGraph['@graph'].some((node) => node['@type'] === 'FAQPage'), false);
+  const subBuilt = seo.buildSeo(subLanding, data);
+  const subGraph = seo.jsonLdGraph(subBuilt, subLanding, data);
+  const subFaq = subGraph['@graph'].find((node) => node['@type'] === 'FAQPage');
+  assert.ok(subFaq);
+  assert.match(subFaq.mainEntity[0].name, /у Києві/);
+  assert.ok(subFaq.mainEntity.some((row) => /до кого звернутися\?/.test(row.name)));
+  const subHtml = seo.visibleSeoHtml(subBuilt, subLanding, data);
+  for (const row of subFaq.mainEntity) {
+    assert.ok(subHtml.includes(row.name), row.name);
+    assert.ok(subHtml.includes(row.acceptedAnswer.text), row.acceptedAnswer.text);
+  }
+  const subPage2 = seo.jsonLdGraph(seo.buildSeo({ ...subLanding, page: 2 }, data), { ...subLanding, page: 2 }, data);
+  assert.equal(subPage2['@graph'].some((node) => node['@type'] === 'FAQPage'), false);
 
   const districtLanding = { loc: '', cat: 'home', area: 'kotsiubynske', sub: 'plumber', page: 1 };
   const localLocs = [
