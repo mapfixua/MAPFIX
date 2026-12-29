@@ -111,8 +111,23 @@
     if (isAdminPath()) setNotrack(true);
     else if (!notrackParam && (readNotrackStorage() || readNotrackCookie())) setNotrack(true);
 
+    var BOT_UA_RE =
+      /meta-webindexer|meta-externalagent|meta-externalads|googlebot|bingbot|gptbot|claudebot|bytespider|ahrefsbot|semrushbot|facebookexternalhit|telegrambot|crawler|spider|headlesschrome|lighthouse/i;
+
+    function isBotClient() {
+      try {
+        if (typeof navigator !== 'undefined' && navigator) {
+          if (navigator.webdriver === true) return true;
+          var ua = String(navigator.userAgent || '');
+          if (ua && BOT_UA_RE.test(ua)) return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     function post(url, body) {
       if (notrack) return;
+      if ((url === '/api/analytics/page' || url === '/api/analytics/heartbeat') && isBotClient()) return;
       try {
         var payload = JSON.stringify(body);
         if (navigator.sendBeacon) {
@@ -398,6 +413,7 @@
       sid: sid,
       notrack: notrack,
       setNotrack: setNotrack,
+      isBot: isBotClient,
       context: context,
       withTracking: withTracking,
       readRecent: readRecent,
@@ -460,13 +476,15 @@
     };
 
     window.MapfixAnalytics.page();
-    window.MapfixAnalytics.heartbeat();
-    setInterval(function () {
+    if (!isBotClient()) {
       window.MapfixAnalytics.heartbeat();
-    }, 30000);
+      setInterval(function () {
+        window.MapfixAnalytics.heartbeat();
+      }, 30000);
 
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') window.MapfixAnalytics.heartbeat();
-    });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') window.MapfixAnalytics.heartbeat();
+      });
+    }
   } catch (_) {}
 })();

@@ -236,12 +236,14 @@ const authRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40 });
 const claimRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 12 });
 const searchRateLimit = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
 const analyticsRateLimit = createRateLimiter({ windowMs: 60 * 1000, max: 90 });
+const { scraperGuard, analyticsBotGuard } = require('./bot-guard.js');
 
+app.use(analyticsBotGuard);
 app.use(express.json({ limit: '7mb' }));
 app.use(sanitizeApiBody);
 app.use(cookieParser());
 app.use(attachAuth(JWT_SECRET));
-app.use(require('./bot-guard.js').scraperGuard);
+app.use(scraperGuard);
 
 // Always mount webhook routes (health GET + POST). Delivery mode starts later.
 mountTelegramWebhook(app);

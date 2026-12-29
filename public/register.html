@@ -118,7 +118,7 @@
       <p class="mf-links" style="text-align:center;margin-top:14px"><a href="/privacy.html">Конфіденційність</a> · <a href="/terms.html">Умови</a> · <a href="/?feedback=1">Повідомити про помилку</a></p>
   </div>
 
-  <script src="/mf-analytics.js?v=3"></script>
+  <script src="/mf-analytics.js?v=4"></script>
   <script src="/js/auth-flow.js"></script>
   <script src="/js/master-share.js?v=1"></script>
   <script>
@@ -197,6 +197,18 @@
     (function logClaimRegistrationStarted() {
       const fromCta = registerParams.get('utm_source') === 'card_cta' || (registerParams.get('next') || '').includes('claim=1');
       if (!fromCta) return;
+      const isBot = (() => {
+        if (window.MapfixAnalytics?.isBot) return window.MapfixAnalytics.isBot();
+        try {
+          if (navigator.webdriver === true) return true;
+          const ua = String(navigator.userAgent || '');
+          if (!ua) return false;
+          return /meta-webindexer|meta-externalagent|meta-externalads|googlebot|bingbot|gptbot|claudebot|bytespider|ahrefsbot|semrushbot|facebookexternalhit|telegrambot|crawler|spider|headlesschrome|lighthouse/i.test(ua);
+        } catch (_) {
+          return false;
+        }
+      })();
+      if (isBot) return;
       const next = registerParams.get('next') || '';
       const match = next.match(/^\/p\/([^/?#]+)/);
       let locationId = '';

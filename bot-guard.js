@@ -84,8 +84,33 @@ function scraperGuard(req, res, next) {
   return res.status(429).type('text/plain; charset=utf-8').send('Забагато запитів. Спробуйте пізніше.');
 }
 
+const ANALYTICS_BOT_PATHS = new Set([
+  '/api/analytics/page',
+  '/api/analytics/heartbeat',
+  '/api/claim/funnel',
+]);
+
+const ANALYTICS_BOT_RE =
+  /meta-webindexer|meta-externalagent|meta-externalads|googlebot|bingbot|gptbot|claudebot|bytespider|ahrefsbot|semrushbot|facebookexternalhit|telegrambot|crawler|spider|headlesschrome|lighthouse/i;
+
+function isAnalyticsBot(ua) {
+  const text = String(ua || '').trim();
+  if (!text) return false;
+  return ANALYTICS_BOT_RE.test(text);
+}
+
+function analyticsBotGuard(req, res, next) {
+  if (req.method !== 'POST') return next();
+  if (!ANALYTICS_BOT_PATHS.has(req.path)) return next();
+  if (!isAnalyticsBot(req.get('user-agent') || '')) return next();
+  res.set('Cache-Control', 'no-store');
+  return res.status(204).end();
+}
+
 module.exports = {
   scraperGuard,
+  analyticsBotGuard,
+  isAnalyticsBot,
   isUnknownScraper,
   isWatchedPath,
   MAX,
