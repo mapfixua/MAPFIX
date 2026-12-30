@@ -37,9 +37,9 @@ test('GET /api/data omits review bodies and stays under 400 KB', async (t) => {
   const data = JSON.parse(res.body.toString('utf8'));
   assert.ok(Array.isArray(data.mockLocations) && data.mockLocations.length > 0);
   assert.ok(data.masterCatalog && typeof data.masterCatalog === 'object');
-  assert.equal(data.masterCatalog.legal, undefined);
-  assert.equal(data.masterCatalog.it, undefined);
-  assert.equal(data.masterCatalog.events, undefined);
+  assert.ok(data.masterCatalog.legal);
+  assert.ok(data.masterCatalog.it);
+  assert.ok(data.masterCatalog.events);
   assert.equal(data.masterCatalog.moving, undefined);
   assert.equal(data.masterCatalog.home.subcats.generators, undefined);
   assert.ok(data.masterCatalog.home.subcats.plumber);

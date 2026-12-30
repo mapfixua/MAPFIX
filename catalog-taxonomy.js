@@ -15,6 +15,7 @@ function collectTaxonomy(masterCatalog) {
   const categories = [];
   const subcategories = [];
   const serviceIds = [];
+  const seenSubcats = new Set();
   const seenServices = new Set();
   const subcatToCategory = {};
   const servicesBySubcat = {};
@@ -23,7 +24,10 @@ function collectTaxonomy(masterCatalog) {
     if (!cat || typeof cat !== 'object') continue;
     categories.push(catKey);
     for (const [subKey, sub] of Object.entries(cat.subcats || {})) {
-      subcategories.push(subKey);
+      if (!seenSubcats.has(subKey)) {
+        seenSubcats.add(subKey);
+        subcategories.push(subKey);
+      }
       if (!subcatToCategory[subKey]) subcatToCategory[subKey] = catKey;
       const ids = [];
       for (const item of sub.items || []) {

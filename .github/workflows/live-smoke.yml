@@ -1,0 +1,24 @@
+name: Live Smoke Check
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wait for Vercel deploy after push to main
+        if: github.event_name == 'push'
+        run: sleep 90
+      - name: Run live smoke check
+        env:
+          MAPFIX_BASE_URL: https://www.mapfix.com.ua
+        run: node scripts/live-smoke-check.js
