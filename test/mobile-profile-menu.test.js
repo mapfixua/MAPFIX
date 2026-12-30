@@ -18,5 +18,5 @@ test('open profile menu raises the header above the mobile map dock', () => {
   assert.match(css, /#app-shell\.search-suggest-open \.top-header \{\s*z-index: 36;/);
   assert.match(js, /classList\.add\('user-menu-open'\)/);
   assert.match(js, /classList\.remove\('user-menu-open'\)/);
-  assert.match(html, /mapfix-map\.css\?v=25/);
+  assert.match(html, /mapfix-map\.css\?v=26/);
 });
