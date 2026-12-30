@@ -2,37 +2,18 @@
 
 const { localRankSearch } = require('../search-ai.js');
 const phraseDict = require('../public/js/phrase-dict.js');
+const {
+  loadCatalogBaseline,
+  catalogContractStats,
+  catalogHasBaseline,
+} = require('../catalog-baseline.js');
 
 const BASE_URL = (process.env.MAPFIX_BASE_URL || 'https://www.mapfix.com.ua').replace(/\/+$/, '');
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS || 15000);
 const ALLOW_STALE_CATALOG_ON_PUSH = process.env.ALLOW_STALE_CATALOG_ON_PUSH === '1';
 const CONTROL_CARD_ID = 'loc-imp-8956ca0b';
-
-const REQUIRED_CATEGORIES = [
-  'beauty',
-  'auto',
-  'repair',
-  'pets',
-  'home',
-  'education',
-  'sport',
-  'rental',
-  'medical',
-  'food',
-  'furniture',
-  'legal',
-  'events',
-  'it',
-];
-
-const REQUIRED_SUBCATS = {
-  beauty: ['nails', 'barber', 'hair'],
-  auto: ['tyres', 'auto_repair'],
-  home: ['plumber', 'electrician'],
-  legal: ['notary', 'lawyer'],
-  events: ['photo_video'],
-  it: ['sysadmin', 'wifi'],
-};
+const CATALOG_BASELINE = loadCatalogBaseline();
+const CATALOG_BASELINE_STATS = catalogContractStats(CATALOG_BASELINE);
 
 async function fetchWithTimeout(url) {
   const controller = new AbortController();
@@ -95,7 +76,7 @@ async function run() {
     check(false, `GET / error: ${err.message}`);
   }
 
-  // 2. GET /api/data — 200, 14 categories, required subcats, barber/hair names & tags, >1000 active locations
+  // 2. GET /api/data — 200, full catalog baseline (14 cats / 117 subcats / every service), barber/hair names & tags, >1000 active locations
   let extraCardIds = [];
   let liveCatalog = null;
   try {
@@ -106,25 +87,12 @@ async function run() {
       const catalog = data && data.masterCatalog ? data.masterCatalog : {};
       liveCatalog = catalog;
 
-      const missingCats = REQUIRED_CATEGORIES.filter((key) => !catalog[key]);
+      const baselineCheck = catalogHasBaseline(catalog, CATALOG_BASELINE);
       checkCatalog(
-        missingCats.length === 0,
-        missingCats.length === 0
-          ? `catalog has all ${REQUIRED_CATEGORIES.length} required categories`
-          : `catalog missing categories: ${missingCats.join(', ')}`
-      );
-
-      const missingSubs = [];
-      for (const [cat, subs] of Object.entries(REQUIRED_SUBCATS)) {
-        for (const sub of subs) {
-          if (!catalog[cat]?.subcats?.[sub]) missingSubs.push(`${cat}.${sub}`);
-        }
-      }
-      checkCatalog(
-        missingSubs.length === 0,
-        missingSubs.length === 0
-          ? 'catalog has all required subcategories (incl. beauty.barber, beauty.hair)'
-          : `catalog missing subcategories: ${missingSubs.join(', ')}`
+        baselineCheck.ok,
+        baselineCheck.ok
+          ? `catalog has all baseline entries (${CATALOG_BASELINE_STATS.categories} categories, ${CATALOG_BASELINE_STATS.subcategories} subcategories, ${CATALOG_BASELINE_STATS.items} services)`
+          : baselineCheck.message
       );
 
       const barber = catalog.beauty?.subcats?.barber;

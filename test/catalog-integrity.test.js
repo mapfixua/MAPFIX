@@ -7,6 +7,13 @@ const assert = require('node:assert/strict');
 const { loadMasterCatalog, validateCatalogHierarchy } = require('../catalog-data.js');
 const { mergeCatalog } = require('../catalog-store.js');
 const { localRankSearch } = require('../search-ai.js');
+const {
+  loadCatalogBaseline,
+  extractCatalogContract,
+  catalogContractStats,
+  catalogHasBaseline,
+  seedCatalogMatchesBaseline,
+} = require('../catalog-baseline.js');
 
 const REQUIRED_CATEGORIES = [
   'beauty',
@@ -25,44 +32,45 @@ const REQUIRED_CATEGORIES = [
   'it',
 ];
 
-const REQUIRED_SUBCATS = {
-  beauty: ['nails', 'barber', 'hair', 'brows', 'massage', 'cosmetology', 'makeup', 'depilation', 'permanent_makeup'],
-  auto: ['tyres', 'wash', 'maintenance', 'auto_repair', 'auto_electric', 'auto_ac', 'auto_glass', 'body_paint', 'tow'],
-  repair: ['shoes', 'atelier', 'keys', 'phones', 'computers', 'appliances', 'watches_jewelry'],
-  pets: ['grooming', 'vet', 'pet_hotel', 'training'],
-  home: ['electrician', 'plumber', 'handyman', 'cleaning', 'ac_climate', 'gas_appliances', 'renovation', 'locksmith'],
-  education: ['languages', 'kids_clubs', 'creative', 'tutoring', 'it_courses', 'driving', 'dance'],
-  sport: ['rent', 'fitness', 'sections', 'martial', 'swimming', 'outdoor'],
-  rental: ['housing', 'tools', 'equipment', 'vehicles', 'spaces', 'events', 'photo_video', 'construction'],
-  medical: ['dentistry', 'therapy', 'diagnostics', 'physiotherapy', 'psychology', 'medical_massage', 'aesthetic_medicine', 'ophthalmology', 'ent', 'pediatrics', 'dermatology', 'wellness'],
-  food: ['cakes', 'bakery', 'semifinished', 'lunch_delivery', 'marshmallow', 'gift_boxes', 'catering', 'chocolate', 'preserves', 'healthy'],
-  furniture: ['custom_furniture', 'assembly', 'kitchen', 'wardrobes', 'upholstery', 'restoration', 'installation', 'office', 'mattress_soft', 'delivery'],
-  legal: ['notary', 'lawyer', 'advocate', 'accountant', 'insurance'],
-  events: ['photo', 'photo_video', 'video', 'host', 'musicians', 'florist', 'party'],
-  it: ['sysadmin', 'wifi', 'websites', 'smart_tv', 'data_recovery', 'digital_help'],
-};
-
 const catalog = loadMasterCatalog();
+const baseline = loadCatalogBaseline();
 
-test('masterCatalog has all 14 required categories and valid structure', () => {
+function cloneCatalog(source) {
+  return JSON.parse(JSON.stringify(source));
+}
+
+function assertCatalogHasBaseline(masterCatalog, label) {
+  const result = catalogHasBaseline(masterCatalog, baseline);
+  assert.equal(result.ok, true, `${label}: ${result.message}`);
+}
+
+test('committed catalog baseline locks 14 categories, 117 subcategories, and every service', () => {
+  const stats = catalogContractStats(baseline);
+  assert.equal(stats.categories, 14);
+  assert.equal(stats.subcategories, 117);
+  assert.equal(stats.items, 577);
+  assert.deepEqual(Object.keys(baseline.categories), REQUIRED_CATEGORIES);
+  assert.equal(baseline.stats.categories, 14);
+  assert.equal(baseline.stats.subcategories, 117);
+  assert.equal(baseline.stats.items, 577);
+});
+
+test('data.json masterCatalog matches the full catalog baseline', () => {
   for (const catKey of REQUIRED_CATEGORIES) {
     assert.ok(catalog[catKey], `missing category ${catKey}`);
     assert.ok(String(catalog[catKey].name || '').trim(), `empty name for ${catKey}`);
     assert.ok(catalog[catKey].subcats && typeof catalog[catKey].subcats === 'object', `missing subcats for ${catKey}`);
   }
 
-  for (const [catKey, subKeys] of Object.entries(REQUIRED_SUBCATS)) {
-    for (const subKey of subKeys) {
-      const sub = catalog[catKey].subcats[subKey];
-      assert.ok(sub, `missing subcategory ${catKey}.${subKey}`);
-      assert.ok(String(sub.name || '').trim(), `empty name for ${catKey}.${subKey}`);
-      assert.ok(Array.isArray(sub.tags) && sub.tags.length > 0, `empty tags for ${catKey}.${subKey}`);
-      assert.ok(Array.isArray(sub.items) && sub.items.length > 0, `empty items for ${catKey}.${subKey}`);
-      for (const item of sub.items) {
-        assert.ok(String(item?.name || '').trim(), `empty item name in ${catKey}.${subKey}`);
-      }
-    }
-  }
+  assertCatalogHasBaseline(catalog, 'data.json');
+  assert.equal(
+    seedCatalogMatchesBaseline(catalog, baseline),
+    true,
+    'data.json masterCatalog drifted from catalog-baseline.json; regenerate with node scripts/generate-catalog-baseline.js after an intentional catalog change'
+  );
+
+  const extracted = extractCatalogContract(catalog);
+  assert.deepEqual(catalogContractStats(extracted), { categories: 14, subcategories: 117, items: 577 });
 
   const restoredCheck = validateCatalogHierarchy({
     legal: catalog.legal,
@@ -70,6 +78,47 @@ test('masterCatalog has all 14 required categories and valid structure', () => {
     it: catalog.it,
   });
   assert.equal(restoredCheck.ok, true, restoredCheck.errors.join('; '));
+});
+
+test('removing any baseline category, subcategory, or service fails with a clear name', () => {
+  const withoutCategory = cloneCatalog(catalog);
+  delete withoutCategory.legal;
+  const missingCategory = catalogHasBaseline(withoutCategory, baseline);
+  assert.equal(missingCategory.ok, false);
+  assert.match(missingCategory.message, /categories: legal/);
+
+  const withoutSubcat = cloneCatalog(catalog);
+  delete withoutSubcat.legal.subcats.realtor;
+  const missingSubcat = catalogHasBaseline(withoutSubcat, baseline);
+  assert.equal(missingSubcat.ok, false);
+  assert.match(missingSubcat.message, /subcategories: legal\.realtor/);
+
+  const withoutEventSubcat = cloneCatalog(catalog);
+  delete withoutEventSubcat.events.subcats.balloons;
+  const missingEventSubcat = catalogHasBaseline(withoutEventSubcat, baseline);
+  assert.equal(missingEventSubcat.ok, false);
+  assert.match(missingEventSubcat.message, /subcategories: events\.balloons/);
+
+  const withoutItem = cloneCatalog(catalog);
+  const removedName = withoutItem.beauty.subcats.nails.items[0].name;
+  withoutItem.beauty.subcats.nails.items.shift();
+  const missingItem = catalogHasBaseline(withoutItem, baseline);
+  assert.equal(missingItem.ok, false);
+  assert.ok(
+    missingItem.message.includes(`services: beauty.nails: ${removedName}`),
+    missingItem.message
+  );
+});
+
+test('extra admin subcategories and services do not fail the baseline lock', () => {
+  const liveLike = cloneCatalog(catalog);
+  liveLike.repair.subcats['ремонт_електроприладів'] = {
+    name: 'Ремонт електроприладів',
+    tags: ['ремонт електроприладів'],
+    items: [{ name: 'Діагностика плати', price: 'від 300 грн' }],
+  };
+  liveLike.beauty.subcats.nails.items.push({ name: 'Адмінський spa-манікюр', price: 'від 700 грн' });
+  assertCatalogHasBaseline(liveLike, 'live-like catalog with admin extras');
 });
 
 test('beauty.barber and beauty.hair have clear names and shared hairdresser tags', () => {
@@ -125,13 +174,19 @@ test('critical search queries resolve to expected categories and never return em
 });
 
 test('mergeCatalog upgrades deprecated barber/hair names from old Supabase snapshot while keeping custom edits', () => {
-  const oldSnapshot = JSON.parse(JSON.stringify(catalog));
+  const oldSnapshot = cloneCatalog(catalog);
   delete oldSnapshot.legal;
   delete oldSnapshot.events;
   delete oldSnapshot.it;
   oldSnapshot.beauty.subcats.barber.name = 'Чоловічий зал / Барбершоп';
   oldSnapshot.beauty.subcats.hair.name = 'Жіночий зал (Волосся)';
   oldSnapshot.home.subcats.plumber.name = 'Мій кастомний сантехнік';
+  oldSnapshot.repair.subcats['ремонт_електроприладів'] = {
+    name: 'Ремонт електроприладів',
+    tags: ['ремонт електроприладів'],
+    items: [{ name: 'Діагностика плати', price: 'від 300 грн' }],
+  };
+  oldSnapshot.beauty.subcats.nails.items.push({ name: 'Адмінський spa-манікюр', price: 'від 700 грн' });
 
   assert.equal(Object.keys(oldSnapshot).length, 11);
 
@@ -143,4 +198,10 @@ test('mergeCatalog upgrades deprecated barber/hair names from old Supabase snaps
   assert.equal(merged.beauty.subcats.barber.name, 'Чоловіча стрижка / Барбершоп');
   assert.equal(merged.beauty.subcats.hair.name, 'Перукарня / Жіноча стрижка');
   assert.equal(merged.home.subcats.plumber.name, 'Мій кастомний сантехнік');
+  assert.ok(merged.repair.subcats['ремонт_електроприладів'], 'admin subcategory must survive merge');
+  assert.ok(
+    merged.beauty.subcats.nails.items.some((item) => item.name === 'Адмінський spa-манікюр'),
+    'admin service must survive merge'
+  );
+  assertCatalogHasBaseline(merged, 'mergeCatalog(old 11-category snapshot)');
 });
