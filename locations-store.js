@@ -110,9 +110,31 @@ function missingLocationsTable(error) {
   return String(error?.message || '').includes('Could not find the table') || error?.code === '42P01';
 }
 
+const DEFAULT_LOCATIONS_PAGE_SIZE = 1000;
+
+async function fetchAllLocationRows(columns, { pageSize = DEFAULT_LOCATIONS_PAGE_SIZE } = {}) {
+  const size = Math.max(1, Number(pageSize) || DEFAULT_LOCATIONS_PAGE_SIZE);
+  const rows = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await supabaseClient
+      .from(LOCATIONS_TABLE)
+      .select(columns)
+      .order('id', { ascending: true })
+      .range(from, from + size - 1);
+    if (error) {
+      return { ok: false, error, rows: [] };
+    }
+    const batch = Array.isArray(data) ? data : [];
+    if (batch.length === 0) break;
+    rows.push(...batch);
+    from += batch.length;
+  }
+  return { ok: true, rows };
+}
+
 async function fetchLocationsFromSupabase() {
-  const { data, error } = await supabaseClient.from(LOCATIONS_TABLE).select('*');
-  if (error) {
+  const { ok, rows: data, error } = await fetchAllLocationRows('*');
+  if (!ok) {
     if (missingLocationsTable(error)) {
       return { ok: false, missing: true, locations: [], error };
     }
@@ -128,8 +150,8 @@ async function fetchLocationsFromSupabase() {
 }
 
 async function fetchMapLocationsFromSupabase() {
-  const { data, error } = await supabaseClient.from(LOCATIONS_TABLE).select(MAP_LOCATION_COLUMNS);
-  if (error) {
+  const { ok, rows: data, error } = await fetchAllLocationRows(MAP_LOCATION_COLUMNS);
+  if (!ok) {
     if (missingLocationsTable(error)) {
       return { ok: false, missing: true, locations: [], error };
     }
@@ -163,11 +185,16 @@ async function fetchLocationById(id) {
 
 async function fetchLocationSitemapRows() {
   const attempts = ['id,title,updated_at,deleted_at', 'id,title,deleted_at', 'id,title', 'id,updated_at,deleted_at', 'id'];
-  let data;
-  let error;
+  let data = [];
+  let error = null;
   for (const columns of attempts) {
-    ({ data, error } = await supabaseClient.from(LOCATIONS_TABLE).select(columns).limit(5000));
-    if (!error) break;
+    const res = await fetchAllLocationRows(columns);
+    if (res.ok) {
+      data = res.rows;
+      error = null;
+      break;
+    }
+    error = res.error;
   }
   if (error) return { ok: false, rows: [], error };
   return {

@@ -1477,6 +1477,12 @@
            Raising the menu alone cannot escape that context, so the open header
            must rise above «Категорії», «Де шукати?», «Список» and «Шукати в цій області». */
         .top-header.user-menu-open { z-index: 40; }
+        .top-header:has(.search-suggest:not([hidden])),
+        .top-header:has(.voice-status:not(.hidden)),
+        #app-shell.voice-status-open .top-header { z-index: 36; }
+        #app-shell.voice-status-open .top-header.user-menu-open,
+        .top-header.user-menu-open:has(.search-suggest:not([hidden])),
+        .top-header.user-menu-open:has(.voice-status:not(.hidden)) { z-index: 40; }
         .top-header-row {
             display: flex; gap: 8px; align-items: center; width: 100%;
         }
@@ -3314,5 +3320,19 @@
                 max-height: var(--search-suggest-max, 42dvh);
                 overflow-y: auto;
                 -webkit-overflow-scrolling: touch;
+            }
+            #app-shell.voice-status-open .top-header,
+            .top-header:has(.search-suggest:not([hidden])),
+            .top-header:has(.voice-status:not(.hidden)) {
+                z-index: 36;
+            }
+            #app-shell.voice-status-open .top-header.user-menu-open,
+            .top-header.user-menu-open:has(.search-suggest:not([hidden])),
+            .top-header.user-menu-open:has(.voice-status:not(.hidden)) {
+                z-index: 40;
+            }
+            #app-shell.voice-status-open .voice-status,
+            .voice-status:not(.hidden) {
+                z-index: 36;
             }
         }

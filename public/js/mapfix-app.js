@@ -6024,17 +6024,21 @@
             let voiceBusy = false;
 
             function setVoiceUI(mode, text) {
+                const shell = document.getElementById('app-shell');
                 voiceSearchBtn.classList.remove('listening', 'processing');
                 if (mode === 'listening') {
                     voiceSearchBtn.classList.add('listening');
                     voiceStatus.classList.remove('hidden');
                     voiceStatusText.textContent = text || 'Слухаю...';
+                    shell?.classList.add('voice-status-open');
                 } else if (mode === 'processing') {
                     voiceSearchBtn.classList.add('processing');
                     voiceStatus.classList.remove('hidden');
                     voiceStatusText.textContent = text || 'Аналізую запит...';
+                    shell?.classList.add('voice-status-open');
                 } else {
                     voiceStatus.classList.add('hidden');
+                    shell?.classList.remove('voice-status-open');
                 }
             }
 
