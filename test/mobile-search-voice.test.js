@@ -48,5 +48,5 @@ test('voice status and search suggestions sit above ux-dock while user-menu-open
   assert.match(js, /classList\.add\('voice-status-open'\)/);
   assert.match(js, /classList\.remove\('voice-status-open'\)/);
   assert.match(html, /mapfix-map\.css\?v=26/);
-  assert.match(html, /mapfix-app\.js\?v=37/);
+  assert.match(html, /mapfix-app\.js\?v=38/);
 });

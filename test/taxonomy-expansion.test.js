@@ -24,7 +24,9 @@ test('taxonomy keeps existing keys and adds the 14 groups beside them', () => {
   assert.equal(merged.home.subcats.plumber.name, catalog.home.subcats.plumber.name);
   assert.equal(merged.medical.subcats.dentistry.name, catalog.medical.subcats.dentistry.name);
   assert.equal(merged.auto.subcats.tyres.name, catalog.auto.subcats.tyres.name);
-  assert.equal(catalog.legal, undefined);
+  assert.ok(catalog.legal);
+  assert.ok(catalog.events);
+  assert.ok(catalog.it);
   assert.ok(merged.home.subcats.generators);
   assert.ok(merged.repair.subcats.cartridge);
   assert.ok(merged.legal.subcats.notary);
@@ -122,7 +124,7 @@ test('other service does not create a category, new keys pass validation', () =>
   assert.equal(other.ok, true);
   assert.deepEqual(other.serviceCategories, []);
   assert.equal(other.needsModeration, true);
-  assert.equal(catalog.legal, undefined);
+  assert.ok(catalog.legal);
   const known = taxonomy.resolveProviderCategory(
     { categoryKey: 'legal', subcategoryKey: 'notary' },
     catalog

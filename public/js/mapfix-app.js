@@ -6059,7 +6059,7 @@
                 if (!loadPhraseDict.promise) {
                     loadPhraseDict.promise = new Promise((resolve, reject) => {
                         const script = document.createElement('script');
-                        script.src = '/js/phrase-dict.js?v=1';
+                        script.src = '/js/phrase-dict.js?v=2';
                         script.onload = () => resolve(window.MapfixPhrase);
                         script.onerror = () => reject(new Error('phrase'));
                         document.head.appendChild(script);
