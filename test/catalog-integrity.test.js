@@ -5,6 +5,7 @@ require('./env.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadMasterCatalog, validateCatalogHierarchy } = require('../catalog-data.js');
+const { mergeCatalog } = require('../catalog-store.js');
 const { localRankSearch } = require('../search-ai.js');
 
 const REQUIRED_CATEGORIES = [
@@ -121,4 +122,25 @@ test('critical search queries resolve to expected categories and never return em
       `expected "${generalQuery}" to include beauty/barber`
     );
   }
+});
+
+test('mergeCatalog upgrades deprecated barber/hair names from old Supabase snapshot while keeping custom edits', () => {
+  const oldSnapshot = JSON.parse(JSON.stringify(catalog));
+  delete oldSnapshot.legal;
+  delete oldSnapshot.events;
+  delete oldSnapshot.it;
+  oldSnapshot.beauty.subcats.barber.name = 'Чоловічий зал / Барбершоп';
+  oldSnapshot.beauty.subcats.hair.name = 'Жіночий зал (Волосся)';
+  oldSnapshot.home.subcats.plumber.name = 'Мій кастомний сантехнік';
+
+  assert.equal(Object.keys(oldSnapshot).length, 11);
+
+  const merged = mergeCatalog(catalog, oldSnapshot);
+  assert.equal(Object.keys(merged).length, 14);
+  for (const catKey of REQUIRED_CATEGORIES) {
+    assert.ok(merged[catKey], `merged catalog missing ${catKey}`);
+  }
+  assert.equal(merged.beauty.subcats.barber.name, 'Чоловіча стрижка / Барбершоп');
+  assert.equal(merged.beauty.subcats.hair.name, 'Перукарня / Жіноча стрижка');
+  assert.equal(merged.home.subcats.plumber.name, 'Мій кастомний сантехнік');
 });

@@ -56,16 +56,23 @@ async function upsertCatalogToSupabase(masterCatalog) {
   return { ok: true };
 }
 
+const DEPRECATED_SUBCAT_NAMES = {
+  'beauty.barber': new Set(['Чоловічий зал / Барбершоп']),
+  'beauty.hair': new Set(['Жіночий зал (Волосся)']),
+};
+
 /**
  * Base (data.json) + overlay (Supabase). Overlay wins on same service names;
  * seeded categories/subcats/services from base remain available after deploys.
+ * Deprecated canonical subcategory names from old snapshots yield to base names
+ * while custom admin edits remain untouched.
  */
 function mergeCatalog(base, overlay) {
   const result = {};
   const baseObj = base && typeof base === 'object' ? base : {};
   const overObj = overlay && typeof overlay === 'object' ? overlay : {};
 
-  function mergeSubcats(baseSubs, overSubs) {
+  function mergeSubcats(catKey, baseSubs, overSubs) {
     const out = { ...(baseSubs || {}) };
     for (const [subKey, oSub] of Object.entries(overSubs || {})) {
       const bSub = out[subKey];
@@ -80,10 +87,16 @@ function mergeCatalog(base, overlay) {
       (Array.isArray(oSub.items) ? oSub.items : []).forEach((item) => {
         if (item?.name) byName.set(String(item.name).toLowerCase(), item);
       });
+      const deprecated = DEPRECATED_SUBCAT_NAMES[`${catKey}.${subKey}`];
+      const oName = String(oSub.name || '').trim();
+      const resolvedName =
+        !oName || (deprecated && deprecated.has(oName) && bSub.name)
+          ? bSub.name
+          : oSub.name;
       out[subKey] = {
         ...bSub,
         ...oSub,
-        name: oSub.name || bSub.name,
+        name: resolvedName,
         tags: [...new Set([...(bSub.tags || []), ...(oSub.tags || [])])],
         items: [...byName.values()],
       };
@@ -107,7 +120,7 @@ function mergeCatalog(base, overlay) {
       ...o,
       name: o.name || b.name,
       icon: o.icon || b.icon,
-      subcats: mergeSubcats(b.subcats, o.subcats),
+      subcats: mergeSubcats(key, b.subcats, o.subcats),
     };
   }
   return result;
